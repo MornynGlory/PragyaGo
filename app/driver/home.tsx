@@ -112,7 +112,7 @@ export default function DriverHome() {
   const [userLat, setUserLat] = useState<number | null>(null)
   const [userLng, setUserLng] = useState<number | null>(null)
   const [earnings, setEarnings] = useState<number>(0)
-  const [rating, setRating] = useState<number>(4.9)
+  const [rating, setRating] = useState<number | null>(null)
   const [ridesCount, setRidesCount] = useState<number>(0)
   const [commissionOwed, setCommissionOwed] = useState<number>(0)
   const [showCommissionModal, setShowCommissionModal] = useState(false)
@@ -485,6 +485,8 @@ export default function DriverHome() {
         setShowCommissionModal(dbCommission > 0)
         setVehicleVerified(!!driverRecord.vehicle_verified)
 
+        await loadTodayStats(driverRecord.id)
+
         const { data: activeRideData } = await supabase
           .from('rides')
           .select('*')
@@ -504,6 +506,51 @@ export default function DriverHome() {
       subscribeToNotifications()
     } catch (e) {
       console.warn(e)
+    }
+  }
+
+  async function loadTodayStats(driverId: string) {
+    if (!driverId) return
+    const now = new Date()
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const startOfTomorrow = new Date(startOfToday)
+    startOfTomorrow.setDate(startOfTomorrow.getDate() + 1)
+
+    const { data: todays } = await supabase
+      .from('rides')
+      .select('driver_earnings_ghs, final_fare_ghs, fare_ghs, commission_ghs')
+      .eq('driver_id', driverId)
+      .eq('status', 'completed')
+      .gte('completed_at', startOfToday.toISOString())
+      .lt('completed_at', startOfTomorrow.toISOString())
+
+    const rows = todays ?? []
+    let total = 0
+    for (const r of rows as any[]) {
+      const net = parseFloat(r.driver_earnings_ghs || '')
+      if (!Number.isNaN(net)) {
+        total += net
+      } else {
+        const gross = parseFloat(r.final_fare_ghs || r.fare_ghs || '0') || 0
+        const commission = parseFloat(r.commission_ghs || '0') || 0
+        total += gross - commission
+      }
+    }
+    setEarnings(total)
+    setRidesCount(rows.length)
+  }
+
+  async function refreshDriverMoneyStats(driverId: string) {
+    if (!driverId) return
+    const { data: driver } = await supabase
+      .from('drivers')
+      .select('commission_owed, rating')
+      .eq('id', driverId)
+      .single()
+    if (!driver) return
+    setCommissionOwed(driver.commission_owed ?? 0)
+    if (driver.rating !== null && driver.rating !== undefined) {
+      setRating(parseFloat(driver.rating))
     }
   }
 
@@ -554,6 +601,8 @@ export default function DriverHome() {
       if (driver.rating !== null && driver.rating !== undefined) {
         setRating(parseFloat(driver.rating))
       }
+      setCommissionOwed(driver.commission_owed ?? 0)
+      await loadTodayStats(driver.id)
 
       // Check for active ride
       const { data: activeRideData } = await supabase
@@ -1037,8 +1086,10 @@ export default function DriverHome() {
         }
 
         if (ride.status === 'completed') {
-          setEarnings(prev => prev + (ride.final_fare_ghs || ride.fare_ghs))
-          setRidesCount(prev => prev + 1)
+          if (driverIdRef.current) {
+            loadTodayStats(driverIdRef.current)
+            refreshDriverMoneyStats(driverIdRef.current)
+          }
         }
         if (ride.status === 'cancelled') {
           setRideRequest(null)
@@ -1292,25 +1343,19 @@ export default function DriverHome() {
 
     setReportingBreakdown(true)
     try {
-      if (!exemptFromCommission) {
-        // Calculate commission on fare_ghs and add it to the driver's commission_owed
-        const fare = parseFloat(activeRide.fare_ghs || '0')
-        const commission = Math.round(fare * 0.15 * 100) / 100
-        await supabase.rpc('increment_commission', { driver_id: driverIdRef.current, amount: commission })
-      }
-      // If exempt, no commission is charged — status stays 'pending_review' until admin decides
-
-      const { error } = await supabase.from('driver_breakdowns').insert({
-        ride_id: activeRide.id,
-        driver_id: driverIdRef.current,
-        rider_id: activeRide.rider_id,
-        notes: finalReason,
-        status: exemptFromCommission ? 'pending_review' : 'confirmed',
-        commission_charged: !exemptFromCommission,
+      const { data, error } = await supabase.rpc('report_breakdown', {
+        p_ride_id: activeRide.id,
+        p_reason: finalReason,
+        p_exempt: exemptFromCommission,
       })
 
       if (error) {
         Alert.alert('Error', 'Could not report breakdown. Please try again.')
+        return
+      }
+
+      if (data?.success === false) {
+        Alert.alert('Error', data?.error || 'Could not report breakdown. Please try again.')
         return
       }
 
@@ -1438,7 +1483,7 @@ export default function DriverHome() {
               <View style={styles.pillsRow}>
                 <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
                   <Feather name="star" size={12} color="#fff" />
-                  <Text style={styles.pillText}>{rating.toFixed(1)}</Text>
+                  <Text style={styles.pillText}>{rating == null ? 'New' : rating.toFixed(1)}</Text>
                 </View>
                 <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
                   <Text style={styles.pillText}>🛺 {ridesCount} rides</Text>

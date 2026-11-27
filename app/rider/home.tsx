@@ -1334,7 +1334,10 @@ export default function RiderHomeScreen() {
                   sos_location_lat: lat,
                   sos_location_lng: lng,
                 }).eq('id', rideId)
-                if (rideError) console.error('SOS ride update error')
+                if (rideError) {
+                  console.error('SOS ride update error')
+                  Alert.alert('SOS Error', 'Could not attach SOS to your ride. Your alert was still sent — please contact support.')
+                }
               }
 
               Alert.alert(
@@ -1383,13 +1386,16 @@ export default function RiderHomeScreen() {
           .single();
 
         if (check?.status === 'requested') {
-          await supabase.from('rides')
+          const { error: autoCancelError } = await supabase.from('rides')
             .update({
               status: 'cancelled',
               cancellation_reason: 'No drivers accepted',
             })
             .eq('id', rideId)
             .eq('status', 'requested');
+          if (autoCancelError) {
+            Alert.alert('Error', 'Could not cancel the request automatically. Please try again.');
+          }
 
           setCurrentRide(null);
           setRideStatus('');
@@ -2043,8 +2049,11 @@ export default function RiderHomeScreen() {
                             `Your Go Cash balance (GH₵ ${goCashBalance.toFixed(2)}) is not enough for this fare (GH₵ ${Math.ceil(fareAmount)}). Please top up your Go Cash wallet.`,
                             [
                               { text: 'Top Up', onPress: () => router.push('/rider-screens/gocash' as any) },
-                              { text: 'Pay with Cash', onPress: () => {
-                                supabase.from('rides').update({ payment_method: 'cash' }).eq('id', currentRide?.id);
+                              { text: 'Pay with Cash', onPress: async () => {
+                                const { error: switchError } = await supabase.from('rides').update({ payment_method: 'cash' }).eq('id', currentRide?.id);
+                                if (switchError) {
+                                  Alert.alert('Error', 'Could not switch to cash. Please try again.');
+                                }
                               }},
                             ]
                           );

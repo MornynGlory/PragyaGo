@@ -14,9 +14,21 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const COMMISSION_RATE = 0.15;
-
 type DateMode = 'today' | 'yesterday' | 'week' | 'custom';
+
+function rideGross(r: any): number {
+  return parseFloat(r.final_fare_ghs || r.fare_ghs || '0') || 0;
+}
+
+function rideCommission(r: any): number {
+  return parseFloat(r.commission_ghs || '0') || 0;
+}
+
+function rideNet(r: any): number {
+  const net = parseFloat(r.driver_earnings_ghs || '');
+  if (!Number.isNaN(net)) return net;
+  return rideGross(r) - rideCommission(r);
+}
 
 function startOfDay(d: Date): Date {
   const x = new Date(d);
@@ -111,9 +123,9 @@ export default function DriverDailyReportsScreen() {
 
   const completedRides = rides.filter((r) => r.status === 'completed');
   const totalTrips = completedRides.length;
-  const totalEarned = completedRides.reduce((sum, r) => sum + parseFloat(r.final_fare_ghs || r.fare_ghs || 0), 0);
-  const totalCommission = totalEarned * COMMISSION_RATE;
-  const netIncome = totalEarned - totalCommission;
+  const totalGross = completedRides.reduce((sum, r) => sum + rideGross(r), 0);
+  const totalCommission = completedRides.reduce((sum, r) => sum + rideCommission(r), 0);
+  const totalNet = completedRides.reduce((sum, r) => sum + rideNet(r), 0);
 
   const formatTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -201,8 +213,8 @@ export default function DriverDailyReportsScreen() {
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.green }]}>
               <Feather name="dollar-sign" size={18} color={theme.green} />
-              <Text style={[styles.summaryValue, { color: theme.green }]}>GH₵ {totalEarned.toFixed(2)}</Text>
-              <Text style={styles.summaryLabel}>Total Earned</Text>
+              <Text style={[styles.summaryValue, { color: theme.green }]}>GH₵ {totalGross.toFixed(2)}</Text>
+              <Text style={styles.summaryLabel}>Gross Fare</Text>
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.red }]}>
               <Feather name="percent" size={18} color={theme.red} />
@@ -211,8 +223,8 @@ export default function DriverDailyReportsScreen() {
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.blue }]}>
               <Feather name="trending-up" size={18} color={theme.blue} />
-              <Text style={[styles.summaryValue, { color: theme.blue }]}>GH₵ {netIncome.toFixed(2)}</Text>
-              <Text style={styles.summaryLabel}>Net Income</Text>
+              <Text style={[styles.summaryValue, { color: theme.blue }]}>GH₵ {totalNet.toFixed(2)}</Text>
+              <Text style={styles.summaryLabel}>Net (Yours)</Text>
             </View>
           </View>
 
@@ -225,9 +237,9 @@ export default function DriverDailyReportsScreen() {
               ItemSeparatorComponent={() => <View style={styles.rideSeparator} />}
               renderItem={({ item }) => {
                 const isCompleted = item.status === 'completed';
-                const fare = parseFloat(item.final_fare_ghs || item.fare_ghs || 0);
-                const commission = isCompleted ? fare * COMMISSION_RATE : 0;
-                const net = fare - commission;
+                const fare = rideGross(item);
+                const commission = isCompleted ? rideCommission(item) : 0;
+                const net = isCompleted ? rideNet(item) : 0;
                 return (
                   <View style={styles.rideRow}>
                     <View style={styles.rideRowTop}>
