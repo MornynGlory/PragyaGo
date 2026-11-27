@@ -2,7 +2,7 @@ import { useTheme } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { getDriverToken, getRiderToken, sendPushNotification } from '@/lib/notifications';
+import { getPartnerToken, sendPushNotification } from '@/lib/notifications';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -128,13 +128,8 @@ export default function ChatScreen() {
 
     // Resolve other person's name
     if (isRider && ride.driver_id) {
-      const { data: driver } = await supabase
-        .from('drivers')
-        .select('profile_id, profiles(full_name)')
-        .eq('id', ride.driver_id)
-        .single();
-      const driverProfile = driver?.profiles as any;
-      if (driverProfile?.full_name) setOtherPersonName(driverProfile.full_name);
+      const { data: info } = await supabase.rpc('ride_driver_info', { p_ride_id: rideId });
+      if (info?.full_name) setOtherPersonName(info.full_name);
     } else if (!isRider) {
       const { data: riderProfile } = await supabase
         .from('profiles')
@@ -222,9 +217,7 @@ export default function ChatScreen() {
 
   const notifyOtherUser = async (messageText: string) => {
     try {
-      const token = senderRole === 'rider'
-        ? (driverId ? await getDriverToken(driverId) : null)
-        : (riderId ? await getRiderToken(riderId) : null);
+      const token = rideId ? await getPartnerToken(rideId) : null;
       if (token) {
         await sendPushNotification(
           token,

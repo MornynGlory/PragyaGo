@@ -121,30 +121,11 @@ export const sendPushNotification = async (
   }
 };
 
-export const getDriverToken = async (driverId: string): Promise<string | null> => {
-  const { data: driver } = await supabase
-    .from('drivers')
-    .select('profile_id')
-    .eq('id', driverId)
-    .single();
-
-  if (!driver?.profile_id) return null;
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('push_token')
-    .eq('id', driver.profile_id)
-    .single();
-
-  return profile?.push_token ?? null;
-};
-
-export const getRiderToken = async (riderId: string): Promise<string | null> => {
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('push_token')
-    .eq('id', riderId)
-    .single();
-
-  return profile?.push_token ?? null;
+export const getPartnerToken = async (rideId: string): Promise<string | null> => {
+  const { data, error } = await supabase.rpc('ride_partner_push_token', {
+    p_ride_id: rideId,
+  });
+  if (error) return null;
+  if (typeof data === 'string') return data || null;
+  return (data as any)?.push_token ?? null;
 };

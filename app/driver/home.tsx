@@ -32,7 +32,7 @@ import TurnCard from '@/components/navigation/TurnCard'
 import NavBottomBar from '@/components/navigation/NavBottomBar'
 import { useTheme } from '@/lib/theme'
 import { supabase } from '@/lib/supabase'
-import { getDriverToken, sendPushNotification } from '@/lib/notifications'
+import { sendPushNotification } from '@/lib/notifications'
 
 const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? ''
 
@@ -49,14 +49,14 @@ function calculateDistance(lat1: number, lng1: number, lat2: number, lng2: numbe
 }
 
 const BREAKDOWN_REASONS = [
-  { label: 'Accident', exemptFromCommission: true },
-  { label: 'Rider assault or threatening behavior', exemptFromCommission: true },
-  { label: 'Flat tyre', exemptFromCommission: false },
-  { label: 'Engine problem', exemptFromCommission: false },
-  { label: 'Fuel finished', exemptFromCommission: false },
-  { label: 'Overheating', exemptFromCommission: false },
-  { label: 'Personal reasons', exemptFromCommission: false },
-  { label: 'Other', exemptFromCommission: false },
+  { label: 'Accident' },
+  { label: 'Rider assault or threatening behavior' },
+  { label: 'Flat tyre' },
+  { label: 'Engine problem' },
+  { label: 'Fuel finished' },
+  { label: 'Overheating' },
+  { label: 'Personal reasons' },
+  { label: 'Other' },
 ]
 
 const DRIVER_CANCEL_REASONS = [
@@ -808,10 +808,8 @@ export default function DriverHome() {
       .update({ status: 'activated', activated_at: new Date().toISOString() })
       .eq('id', nextInLine.id)
 
-    const token = await getDriverToken(nextInLine.driver_id)
-    if (token) {
-      await sendPushNotification(token, 'A slot is now available!', 'You are now online.')
-    }
+    // Push for the newly-activated driver is delivered server-side (no client-side
+    // partner lookup exists outside a ride, and this driver's row is not the caller's).
   }
 
   async function toggleOnline() {
@@ -861,11 +859,8 @@ export default function DriverHome() {
     if (zoneId) await supabase.from('drivers').update({ zone_id: zoneId }).eq('id', driver.id)
 
     if (newStatus && zoneId) {
-      const { count } = await supabase
-        .from('drivers')
-        .select('*', { count: 'exact', head: true })
-        .eq('zone_id', zoneId)
-        .eq('is_online', true)
+      const { data: countData } = await supabase.rpc('zone_online_driver_count')
+      const count = typeof countData === 'number' ? countData : (countData?.count ?? 0)
 
       const { data: zoneSettings } = await supabase
         .from('zone_settings')
@@ -1338,15 +1333,13 @@ export default function DriverHome() {
     if (!activeRide) return
 
     const finalReason = breakdownReason === 'Other' ? otherBreakdownReason.trim() : breakdownReason
-    const selectedReason = BREAKDOWN_REASONS.find(r => r.label === breakdownReason)
-    const exemptFromCommission = selectedReason?.exemptFromCommission || false
 
     setReportingBreakdown(true)
     try {
       const { data, error } = await supabase.rpc('report_breakdown', {
         p_ride_id: activeRide.id,
         p_reason: finalReason,
-        p_exempt: exemptFromCommission,
+        p_exempt: false,
       })
 
       if (error) {
@@ -1365,15 +1358,13 @@ export default function DriverHome() {
       setBreakdownReason('')
       setOtherBreakdownReason('')
 
-      if (exemptFromCommission) {
-        Alert.alert(
-          'Breakdown Reported',
-          'Your breakdown has been reported for admin review. Commission will not be charged until a decision is made. You have been set to Offline.'
-        )
+      if (data?.already_reported) {
+        Alert.alert('Breakdown already reported for this ride.')
       } else {
+        const amount = Number(data?.commission ?? 0).toFixed(2)
         Alert.alert(
           'Breakdown Reported',
-          'You have been set to Offline. Commission has been charged for this incomplete ride. Please resolve the issue before going online again.'
+          `Breakdown reported. You've been set offline. Commission of GH₵ ${amount} has been added to what you owe.`
         )
       }
     } catch (e) {
@@ -2025,18 +2016,6 @@ export default function DriverHome() {
                   <Text style={{ fontSize: 14, color: theme.text, flex: 1 }}>{reason.label}</Text>
                 </TouchableOpacity>
               ))}
-
-              {breakdownReason ? (
-                BREAKDOWN_REASONS.find(r => r.label === breakdownReason)?.exemptFromCommission ? (
-                  <Text style={{ color: theme.green, fontSize: 13, marginTop: 8 }}>
-                    ✓ Commission may be waived subject to admin review
-                  </Text>
-                ) : (
-                  <Text style={{ color: theme.red, fontSize: 13, marginTop: 8 }}>
-                    ✗ Commission will be charged for this breakdown
-                  </Text>
-                )
-              ) : null}
 
               {breakdownReason === 'Other' ? (
                 <TextInput

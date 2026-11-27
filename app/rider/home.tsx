@@ -7,7 +7,7 @@ type DiscountResult = {
   finalFare: number;
   message: string | null;
 };
-import { getDriverToken, sendPushNotification } from '@/lib/notifications';
+import { getPartnerToken, sendPushNotification } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { useUnreadMessages } from '@/lib/useUnreadMessages';
@@ -205,7 +205,6 @@ export default function RiderHomeScreen() {
   const handledReofferAttemptRef = useRef(0);
   const requestingRef = useRef(false);
   const [dispatchAttempt, setDispatchAttempt] = useState(0);
-  const driverLocationSubscription = useRef<any>(null);
   const locationRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const locationWatcherRef = useRef<Location.LocationSubscription | null>(null);
   const currentRideRef = useRef<any>(null);
@@ -303,22 +302,11 @@ export default function RiderHomeScreen() {
 
         subscribeToRideUpdates(activeRideData.id);
 
-        if (activeRideData.driver_id) {
-          await fetchDriverInfo(activeRideData.driver_id);
-
-          const { data: driverData } = await supabase
-            .from('drivers')
-            .select('id, current_lat, current_lng')
-            .eq('id', activeRideData.driver_id)
-            .single();
-
-          if (driverData?.current_lat) {
-            setDriverLocation({
-              latitude: parseFloat(driverData.current_lat),
-              longitude: parseFloat(driverData.current_lng),
-            });
-            subscribeToDriverLocation(driverData.id);
-          }
+        if (activeRideData.driver_id && ['accepted', 'arrived_pickup', 'rider_boarding', 'in_progress'].includes(activeRideData.status)) {
+          await fetchDriverInfo(activeRideData.id);
+          await startDriverInfoPolling(activeRideData.id);
+        } else if (activeRideData.driver_id) {
+          await fetchDriverInfo(activeRideData.id);
         }
       }
     } catch (e) {
@@ -373,7 +361,7 @@ export default function RiderHomeScreen() {
               setFinalFare(null);
               setHasBoarded(false);
               if (rideSubscription.current) { supabase.removeChannel(rideSubscription.current); rideSubscription.current = null; }
-              if (driverLocationSubscription.current) { supabase.removeChannel(driverLocationSubscription.current); driverLocationSubscription.current = null; }
+              stopDriverInfoPolling();
               if (pollIntervalRef.current) { clearInterval(pollIntervalRef.current); pollIntervalRef.current = null; }
               if (dispatchTimeoutRef.current) { clearTimeout(dispatchTimeoutRef.current); dispatchTimeoutRef.current = null; }
               isDispatchingRef.current = false;
@@ -413,7 +401,7 @@ export default function RiderHomeScreen() {
     return () => {
       clearInterval(interval);
       if (rideSubscription.current) supabase.removeChannel(rideSubscription.current);
-      if (driverLocationSubscription.current) supabase.removeChannel(driverLocationSubscription.current);
+      stopDriverInfoPolling();
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       if (pulseLoopRef.current) pulseLoopRef.current.stop();
       if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
@@ -423,41 +411,6 @@ export default function RiderHomeScreen() {
       isDispatchingRef.current = false;
       locationWatcherRef.current?.remove();
     };
-  }, []);
-
-  useEffect(() => {
-    const channel = supabase
-      .channel('driver-locations')
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'drivers',
-        filter: 'is_online=eq.true'
-      }, (payload) => {
-        const updated = payload.new as any;
-        if (updated.current_lat && updated.current_lng) {
-          setNearbyDrivers(prev => {
-            const exists = prev.find(d => d.id === updated.id);
-            if (exists) {
-              return prev.map(d => d.id === updated.id ? {
-                ...d,
-                current_lat: updated.current_lat,
-                current_lng: updated.current_lng
-              } : d);
-            } else if (updated.is_online) {
-              return [...prev, updated];
-            }
-            return prev;
-          });
-        }
-        // Remove driver if they go offline
-        if (!updated.is_online) {
-          setNearbyDrivers(prev => prev.filter(d => d.id !== updated.id));
-        }
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
   }, []);
 
   const requestLocationPermission = async () => {
@@ -522,48 +475,96 @@ export default function RiderHomeScreen() {
 
   const fetchNearbyDrivers = async () => {
     try {
-      const { data: drivers } = await supabase
-        .from('drivers')
-        .select('id, current_lat, current_lng')
-        .eq('is_online', true)
-        .not('current_lat', 'is', null)
-        .not('current_lng', 'is', null);
       const riderLat = userLat ?? location?.latitude ?? null;
       const riderLng = userLng ?? location?.longitude ?? null;
-      if (!drivers || riderLat == null || riderLng == null) {
-        if (drivers) setNearbyDrivers([]);
-        return;
-      }
-      const toRad = (deg: number) => (deg * Math.PI) / 180;
-      const R = 6371; // km
-      const distanceKm = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-        const dLat = toRad(lat2 - lat1);
-        const dLng = toRad(lng2 - lng1);
-        const a = Math.sin(dLat / 2) ** 2 +
-          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-        return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
-      };
-      const within = drivers.filter((d: any) => {
-        const dLat = parseFloat(d.current_lat);
-        const dLng = parseFloat(d.current_lng);
-        if (Number.isNaN(dLat) || Number.isNaN(dLng)) return false;
-        return distanceKm(riderLat, riderLng, dLat, dLng) <= 5;
+      if (riderLat == null || riderLng == null) return;
+      const { data, error } = await supabase.rpc('nearby_drivers', {
+        p_lat: riderLat,
+        p_lng: riderLng,
+        p_radius_km: 5,
       });
-      console.log('Nearby drivers fetched:', drivers.length, 'within 5km:', within.length);
-      setNearbyDrivers(within);
+      if (error) { console.error(error); return; }
+      const rows = (data ?? []) as Array<{ id: string; lat: number; lng: number }>;
+      // Map to the shape the marker component already consumes.
+      setNearbyDrivers(rows.map(r => ({
+        id: r.id,
+        current_lat: r.lat,
+        current_lng: r.lng,
+      })));
     } catch (error) { console.error(error); }
   };
 
-  const fetchDriverInfo = async (driverId: string) => {
-    try {
-      const { data: driver } = await supabase.from('drivers').select('*, profiles(full_name, phone, email)').eq('id', driverId).single();
-      if (driver) {
-        setDriverInfo(driver);
-        if (location && driver.current_lat && driver.current_lng) {
-          setEta(calculateETA(driver.current_lat, driver.current_lng, location.latitude, location.longitude));
+  const driverInfoPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const applyRideDriverInfo = (data: any) => {
+    // ride_driver_info returns:
+    //   { driver_id, profile_id, full_name, phone, avatar_url, vehicle_number,
+    //     plate_number, pragya_color, rating, total_rides, current_lat, current_lng }
+    setDriverInfo(data);
+    if (location && data.current_lat != null && data.current_lng != null) {
+      setEta(calculateETA(data.current_lat, data.current_lng, location.latitude, location.longitude));
+    }
+    if (data.current_lat != null && data.current_lng != null) {
+      const coords = {
+        latitude: parseFloat(data.current_lat as any),
+        longitude: parseFloat(data.current_lng as any),
+      };
+      if (!Number.isNaN(coords.latitude) && !Number.isNaN(coords.longitude)) {
+        setDriverLocation(coords);
+        driverLocationAnim.timing({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+          duration: 1500,
+          useNativeDriver: false,
+        } as any).start();
+
+        const ride = currentRideRef.current;
+        const target = rideStatusRef.current === 'in_progress' && ride?.dropoff_lat
+          ? { latitude: ride.dropoff_lat, longitude: ride.dropoff_lng }
+          : ride?.pickup_lat
+            ? { latitude: ride.pickup_lat, longitude: ride.pickup_lng }
+            : locationRef.current;
+        if (target) {
+          fetchRoute(coords.latitude, coords.longitude, target.latitude, target.longitude);
+        } else {
+          mapRef.current?.animateCamera({ center: coords }, { duration: 500 });
         }
-        setShowDriverCard(true);
       }
+    }
+  };
+
+  const pollRideDriverInfo = async (rideId: string) => {
+    try {
+      const { data, error } = await supabase.rpc('ride_driver_info', { p_ride_id: rideId });
+      if (error || !data) return;
+      applyRideDriverInfo(data);
+    } catch (e) {
+      console.log('ride_driver_info error:', e);
+    }
+  };
+
+  const stopDriverInfoPolling = () => {
+    if (driverInfoPollRef.current) {
+      clearInterval(driverInfoPollRef.current);
+      driverInfoPollRef.current = null;
+    }
+  };
+
+  const startDriverInfoPolling = async (rideId: string) => {
+    stopDriverInfoPolling();
+    startPulseAnimation();
+    await pollRideDriverInfo(rideId);
+    driverInfoPollRef.current = setInterval(() => pollRideDriverInfo(rideId), 3000);
+  };
+
+  const fetchDriverInfo = async (rideId: string) => {
+    try {
+      const { data, error } = await supabase.rpc('ride_driver_info', { p_ride_id: rideId });
+      if (error || !data) return;
+      applyRideDriverInfo(data);
+      setShowDriverCard(true);
     } catch (error) { console.error('Error fetching driver info:', error); }
   };
 
@@ -635,42 +636,6 @@ export default function RiderHomeScreen() {
     }
   };
 
-  const subscribeToDriverLocation = async (driverId: string) => {
-    if (driverLocationSubscription.current) await supabase.removeChannel(driverLocationSubscription.current);
-    startPulseAnimation();
-    const channel = supabase
-      .channel(`driver-location-${driverId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'drivers', filter: `id=eq.${driverId}` },
-        (payload) => {
-          const driver = payload.new;
-          if (driver.current_lat && driver.current_lng) {
-            const coords = { latitude: driver.current_lat, longitude: driver.current_lng };
-            setDriverLocation(coords);
-            driverLocationAnim.timing({
-              latitude: coords.latitude,
-              longitude: coords.longitude,
-              latitudeDelta: 0.01,
-              longitudeDelta: 0.01,
-              duration: 1000,
-              useNativeDriver: false,
-            } as any).start();
-
-            const ride = currentRideRef.current;
-            const target = rideStatusRef.current === 'in_progress' && ride?.dropoff_lat
-              ? { latitude: ride.dropoff_lat, longitude: ride.dropoff_lng }
-              : ride?.pickup_lat
-                ? { latitude: ride.pickup_lat, longitude: ride.pickup_lng }
-                : locationRef.current;
-            if (target) {
-              fetchRoute(driver.current_lat, driver.current_lng, target.latitude, target.longitude);
-            } else {
-              mapRef.current?.animateCamera({ center: coords }, { duration: 500 });
-            }
-          }
-        });
-    channel.subscribe();
-    driverLocationSubscription.current = channel;
-  };
 
   const detectAndAssignZone = async (lat: number, lng: number, userId: string) => {
     try {
@@ -1033,10 +998,7 @@ export default function RiderHomeScreen() {
     setEta(null);
     setHasBoarded(false);
 
-    if (driverLocationSubscription.current) {
-      supabase.removeChannel(driverLocationSubscription.current);
-      driverLocationSubscription.current = null;
-    }
+    stopDriverInfoPolling();
     stopDriverTracking();
 
     // Restart the "no drivers accepted" backstop — the first driver's acceptance cleared it,
@@ -1076,32 +1038,8 @@ export default function RiderHomeScreen() {
               isDispatchingRef.current = false;
               setDispatchAttempt(0);
               Alert.alert('Driver Found!', 'Your Pragya driver is on the way!');
-              await fetchDriverInfo(ride.driver_id);
-              await subscribeToDriverLocation(ride.driver_id);
-
-              // Start tracking immediately rather than waiting for the driver's next location ping
-              const { data: driverRow } = await supabase
-                .from('drivers')
-                .select('current_lat, current_lng')
-                .eq('id', ride.driver_id)
-                .single();
-              if (driverRow?.current_lat && driverRow?.current_lng) {
-                const driverCoords = { latitude: driverRow.current_lat, longitude: driverRow.current_lng };
-                setDriverLocation(driverCoords);
-                driverLocationAnim.timing({
-                  ...driverCoords,
-                  latitudeDelta: 0.01,
-                  longitudeDelta: 0.01,
-                  duration: 500,
-                  useNativeDriver: false,
-                } as any).start();
-                const pickupTarget = ride.pickup_lat
-                  ? { latitude: ride.pickup_lat, longitude: ride.pickup_lng }
-                  : locationRef.current;
-                if (pickupTarget) {
-                  await fetchRoute(driverCoords.latitude, driverCoords.longitude, pickupTarget.latitude, pickupTarget.longitude);
-                }
-              }
+              await fetchDriverInfo(ride.id);
+              await startDriverInfoPolling(ride.id);
             } else if (ride.status === 'rider_boarding') {
               setShowDriverCard(false);
               Vibration.vibrate([0, 400, 150, 400]);
@@ -1134,7 +1072,7 @@ export default function RiderHomeScreen() {
               setFinalFare(null);
               setHasBoarded(false);
               if (rideSubscription.current) supabase.removeChannel(rideSubscription.current);
-              if (driverLocationSubscription.current) { supabase.removeChannel(driverLocationSubscription.current); driverLocationSubscription.current = null; }
+              stopDriverInfoPolling();
               if (pollIntervalRef.current) { clearInterval(pollIntervalRef.current); pollIntervalRef.current = null; }
               stopDriverTracking();
               await resetAfterRide();
@@ -1149,7 +1087,7 @@ export default function RiderHomeScreen() {
               setFinalFare(null);
               setHasBoarded(false);
               if (rideSubscription.current) supabase.removeChannel(rideSubscription.current);
-              if (driverLocationSubscription.current) { supabase.removeChannel(driverLocationSubscription.current); driverLocationSubscription.current = null; }
+              stopDriverInfoPolling();
               if (pollIntervalRef.current) { clearInterval(pollIntervalRef.current); pollIntervalRef.current = null; }
               if (dispatchTimeoutRef.current) { clearTimeout(dispatchTimeoutRef.current); dispatchTimeoutRef.current = null; }
               isDispatchingRef.current = false;
@@ -1190,8 +1128,8 @@ export default function RiderHomeScreen() {
         return;
       }
       if (currentRide) setCurrentRide({ ...currentRide, rider_confirmed_boarding: true });
-      if (currentRide?.driver_id) {
-        const driverToken = await getDriverToken(currentRide.driver_id);
+      if (currentRide?.id) {
+        const driverToken = await getPartnerToken(currentRide.id);
         if (driverToken) {
           await sendPushNotification(
             driverToken,
@@ -1288,8 +1226,8 @@ export default function RiderHomeScreen() {
         [{ text: 'OK' }]
       );
 
-      if (ride.driver_id) {
-        const driverToken = await getDriverToken(ride.driver_id);
+      if (ride.id) {
+        const driverToken = await getPartnerToken(ride.id);
         if (driverToken) {
           await sendPushNotification(
             driverToken,
@@ -1318,8 +1256,8 @@ export default function RiderHomeScreen() {
 
     Alert.alert('Payment Confirmed!', 'Waiting for driver to confirm...');
 
-    if (ride.driver_id) {
-      const driverToken = await getDriverToken(ride.driver_id);
+    if (ride.id) {
+      const driverToken = await getPartnerToken(ride.id);
       if (driverToken) {
         await sendPushNotification(
           driverToken,
@@ -1684,7 +1622,7 @@ export default function RiderHomeScreen() {
       setCurrentRide(null); setRideStatus(''); setDriverInfo(null);
       setShowDriverCard(false); setEta(null); setFinalFare(null);
       if (rideSubscription.current) await supabase.removeChannel(rideSubscription.current);
-      if (driverLocationSubscription.current) { await supabase.removeChannel(driverLocationSubscription.current); driverLocationSubscription.current = null; }
+      stopDriverInfoPolling();
       if (pollIntervalRef.current) { clearInterval(pollIntervalRef.current); pollIntervalRef.current = null; }
       if (dispatchTimeoutRef.current) { clearTimeout(dispatchTimeoutRef.current); dispatchTimeoutRef.current = null; }
       isDispatchingRef.current = false;
