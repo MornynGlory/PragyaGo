@@ -6,6 +6,7 @@ import { getDriverToken, getRiderToken, sendPushNotification } from '@/lib/notif
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -64,20 +65,51 @@ export default function ChatScreen() {
 
   const msgChannelRef = useRef<any>(null);
   const rideChannelRef = useRef<any>(null);
+  const userIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!rideId) return;
     initChat();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetchAndMerge();
+    });
     return () => {
+      sub.remove();
       if (msgChannelRef.current) supabase.removeChannel(msgChannelRef.current);
       if (rideChannelRef.current) supabase.removeChannel(rideChannelRef.current);
     };
   }, [rideId]);
 
+  const refetchAndMerge = async () => {
+    if (!rideId) return;
+    const { data: fresh } = await supabase
+      .from('ride_messages')
+      .select('*')
+      .eq('ride_id', rideId)
+      .order('created_at', { ascending: true });
+    if (!fresh) return;
+    setMessages((prev) => {
+      const byId = new Map<string, Message>();
+      for (const m of prev) byId.set(m.id, m);
+      for (const m of fresh as Message[]) byId.set(m.id, m);
+      return Array.from(byId.values()).sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+    });
+    const uid = userIdRef.current;
+    if (uid) {
+      supabase.rpc('mark_ride_messages_read', { p_ride_id: rideId })
+        .then(({ error }: { error: unknown }) => {
+          if (error) console.error('Mark read error');
+        });
+    }
+  };
+
   const initChat = async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     setCurrentUserId(user.id);
+    userIdRef.current = user.id;
 
     const { data: ride } = await supabase
       .from('rides')
@@ -121,13 +153,10 @@ export default function ChatScreen() {
     setMessages(existing || []);
 
     // Mark received messages as read
-    await supabase
-      .from('ride_messages')
-      .update({ is_read: true })
-      .eq('ride_id', rideId)
-      .neq('sender_id', user.id);
+    await supabase.rpc('mark_ride_messages_read', { p_ride_id: rideId });
 
     // Realtime: new messages
+    let wasDown = false;
     const msgChannel = supabase
       .channel(`chat:${rideId}`)
       .on('postgres_changes', {
@@ -139,13 +168,20 @@ export default function ChatScreen() {
         const newMsg = payload.new as Message;
         addMessage(newMsg);
         if (newMsg.sender_id !== user.id) {
-          supabase.from('ride_messages').update({ is_read: true }).eq('id', newMsg.id)
+          supabase.rpc('mark_ride_messages_read', { p_ride_id: rideId })
             .then(({ error }: { error: unknown }) => {
               if (error) console.error('Mark read error');
             });
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          wasDown = true;
+        } else if (status === 'SUBSCRIBED' && wasDown) {
+          wasDown = false;
+          refetchAndMerge();
+        }
+      });
     msgChannelRef.current = msgChannel;
 
     // Realtime: ride status (detect when ride ends)
@@ -177,12 +213,7 @@ export default function ChatScreen() {
     React.useCallback(() => {
       if (!rideId || !currentUserId) return;
 
-      supabase
-        .from('ride_messages')
-        .update({ is_read: true })
-        .eq('ride_id', rideId)
-        .neq('sender_id', currentUserId)
-        .eq('is_read', false)
+      supabase.rpc('mark_ride_messages_read', { p_ride_id: rideId })
         .then(({ error }: { error: unknown }) => {
           if (error) console.error('Mark read error');
         });
@@ -216,7 +247,7 @@ export default function ChatScreen() {
     const text = input.trim();
     setInput('');
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('ride_messages')
       .insert({
         ride_id: rideId,
@@ -224,13 +255,15 @@ export default function ChatScreen() {
         sender_role: senderRole,
         message: text,
         is_read: false,
-        created_at: new Date().toISOString(),
-      });
+      })
+      .select()
+      .single();
 
-    if (error) {
+    if (error || !data) {
       setInput(text); // restore message if failed
       Alert.alert('Error', 'Could not send message. Please try again.');
     } else {
+      addMessage(data as Message);
       notifyOtherUser(text);
     }
 

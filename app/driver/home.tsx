@@ -6,6 +6,9 @@ import {
   Alert,
   AppState,
   AppStateStatus,
+  LayoutAnimation,
+  Platform,
+  UIManager,
   View,
   Text,
   StyleSheet,
@@ -15,6 +18,11 @@ import {
   Pressable,
   ScrollView,
 } from 'react-native'
+import { StatusBar } from 'expo-status-bar'
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true)
+}
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as Location from 'expo-location'
 import MapView, { Marker, Polyline } from 'react-native-maps'
@@ -1367,6 +1375,17 @@ export default function DriverHome() {
 
   const actionButton = getActionButton()
 
+  const isNavigating = rideStatus === 'accepted' || rideStatus === 'in_progress'
+
+  useEffect(() => {
+    LayoutAnimation.configureNext({
+      duration: 250,
+      create:  { type: 'easeInEaseOut', property: 'opacity' },
+      update:  { type: 'easeInEaseOut' },
+      delete:  { type: 'easeInEaseOut', property: 'opacity' },
+    })
+  }, [isNavigating])
+
   // Once the ride is underway the map should point at the dropoff, not the pickup.
   const headingToDropoff = ['in_progress', 'arrived_destination', 'payment_pending'].includes(rideStatus)
   const targetLat = activeRide
@@ -1378,45 +1397,9 @@ export default function DriverHome() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SafeAreaView edges={["top"]} style={[styles.headerSafeArea, { backgroundColor: theme.green }]}> 
-        <View style={styles.headerContent}>
-          <View style={styles.row}>
-            <Text style={[styles.driverName, { color: '#fff' }]}>{driverName}</Text>
-            <View style={{ alignItems: 'flex-end', marginLeft: 'auto' }}>
-              <Text style={[styles.earnings, { color: '#fff' }]}>GH₵ {earnings.toFixed(2)}</Text>
-              <Text style={[styles.earningsLabel, { color: '#e6fff7' }]}>Today's Earnings</Text>
-            </View>
-          </View>
-
-          <View style={[styles.row, { marginTop: 10, alignItems: 'center' }]}> 
-            <View style={styles.pillsRow}>
-              <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-                <Feather name="star" size={12} color="#fff" />
-                <Text style={styles.pillText}>{rating.toFixed(1)}</Text>
-              </View>
-              <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-                <Text style={styles.pillText}>🛺 {ridesCount} rides</Text>
-              </View>
-              <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-                <Feather name="dollar-sign" size={12} color="#fff" />
-                <Text style={styles.pillText}>GH₵ {commissionOwed.toFixed(2)}</Text>
-              </View>
-            </View>
-
-            <View style={{ marginLeft: 'auto' }}>
-              <TouchableOpacity onPress={() => router.push('/notifications' as any)}>
-                <Feather name="bell" size={22} color="#fff" />
-                {unreadCount > 0 && (
-                  <View style={styles.badge}><Text style={styles.badgeText}>{unreadCount}</Text></View>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </SafeAreaView>
-
-      <View style={styles.mapContainer}>
-        {(rideStatus === 'accepted' || rideStatus === 'in_progress') && nextInstruction ? (
+      <StatusBar style="light" />
+      {isNavigating ? (
+        nextInstruction ? (
           <TurnCard
             instruction={nextInstruction}
             distanceText={liveDistanceText ?? nextDistance}
@@ -1425,7 +1408,61 @@ export default function DriverHome() {
             thenManeuver={thenManeuver}
             topInset={insets.top}
           />
-        ) : null}
+        ) : (
+          <View style={{
+            backgroundColor: '#1A1A2E',
+            paddingTop: insets.top + 8,
+            paddingBottom: 12,
+            paddingHorizontal: 16,
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <ActivityIndicator color="#fff" size="small" />
+              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>
+                Getting directions…
+              </Text>
+            </View>
+          </View>
+        )
+      ) : (
+        <SafeAreaView edges={["top"]} style={[styles.headerSafeArea, { backgroundColor: theme.green }]}>
+          <View style={styles.headerContent}>
+            <View style={styles.row}>
+              <Text style={[styles.driverName, { color: '#fff' }]}>{driverName}</Text>
+              <View style={{ alignItems: 'flex-end', marginLeft: 'auto' }}>
+                <Text style={[styles.earnings, { color: '#fff' }]}>GH₵ {earnings.toFixed(2)}</Text>
+                <Text style={[styles.earningsLabel, { color: '#e6fff7' }]}>Today's Earnings</Text>
+              </View>
+            </View>
+
+            <View style={[styles.row, { marginTop: 10, alignItems: 'center' }]}>
+              <View style={styles.pillsRow}>
+                <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
+                  <Feather name="star" size={12} color="#fff" />
+                  <Text style={styles.pillText}>{rating.toFixed(1)}</Text>
+                </View>
+                <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
+                  <Text style={styles.pillText}>🛺 {ridesCount} rides</Text>
+                </View>
+                <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
+                  <Feather name="dollar-sign" size={12} color="#fff" />
+                  <Text style={styles.pillText}>GH₵ {commissionOwed.toFixed(2)}</Text>
+                </View>
+              </View>
+
+              <View style={{ marginLeft: 'auto' }}>
+                <TouchableOpacity onPress={() => router.push('/notifications' as any)}>
+                  <Feather name="bell" size={22} color="#fff" />
+                  {unreadCount > 0 && (
+                    <View style={styles.badge}><Text style={styles.badgeText}>{unreadCount}</Text></View>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </SafeAreaView>
+      )}
+
+      <View style={styles.mapContainer}>
         <MapView
           ref={mapRef}
           style={styles.map}

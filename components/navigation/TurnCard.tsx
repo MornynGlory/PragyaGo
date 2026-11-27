@@ -52,15 +52,10 @@ export default function TurnCard({
 }: TurnCardProps) {
   return (
     <View style={{
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
       backgroundColor: '#1A1A2E',
       paddingTop: topInset + 8,
       paddingBottom: 12,
       paddingHorizontal: 16,
-      zIndex: 100,
     }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <MaterialCommunityIcons name={iconFor(maneuver)} size={40} color="white" />
