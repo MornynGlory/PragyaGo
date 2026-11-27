@@ -115,8 +115,8 @@ export default function VerifyDriverScreen() {
       .from('verification-docs')
       .upload(path, arrayBuffer, { contentType: 'image/jpeg', upsert: true });
     if (error) throw error;
-    const { data } = supabase.storage.from('verification-docs').getPublicUrl(path);
-    return data.publicUrl;
+    // Private bucket — save the storage path, not a public URL.
+    return path;
   };
 
   const handleSubmit = async () => {
@@ -125,17 +125,20 @@ export default function VerifyDriverScreen() {
 
     setUploading(true);
     try {
-      const basePath = `drivers/${driverId}`;
-      const [frontUrl, backUrl, selfieUrl] = await Promise.all([
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { Alert.alert('Error', 'Please log in again.'); return; }
+
+      const basePath = user.id;
+      const [frontPath, backPath, selfiePath] = await Promise.all([
         uploadImage(images.ghana_card_front!, `${basePath}/ghana_card_front.jpg`),
         uploadImage(images.ghana_card_back!, `${basePath}/ghana_card_back.jpg`),
         uploadImage(images.selfie!, `${basePath}/selfie.jpg`),
       ]);
 
       const { error } = await supabase.from('drivers').update({
-        ghana_card_front_url: frontUrl,
-        ghana_card_back_url: backUrl,
-        selfie_url: selfieUrl,
+        ghana_card_front_url: frontPath,
+        ghana_card_back_url: backPath,
+        selfie_url: selfiePath,
         verification_status: 'pending',
       }).eq('id', driverId);
 
@@ -148,7 +151,7 @@ export default function VerifyDriverScreen() {
       );
     } catch (err: any) {
       console.error('Upload error:', err);
-      Alert.alert('Upload Failed', err?.message || 'Failed to upload documents. Please try again.');
+      Alert.alert('Upload Failed', err?.message ? `Could not upload documents: ${err.message}` : 'Failed to upload documents. Please try again.');
     } finally {
       setUploading(false);
     }

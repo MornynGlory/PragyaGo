@@ -124,17 +124,17 @@ export default function DriverEditProfileScreen() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const fileName = `profile-${user.id}-${Date.now()}.jpg`;
+      const path = `${user.id}/avatar-${Date.now()}.jpg`;
       const formData = new FormData();
       formData.append('file', {
         uri,
-        name: fileName,
+        name: `avatar-${Date.now()}.jpg`,
         type: 'image/jpeg',
       } as any);
 
       const { error } = await supabase.storage
         .from('profile-pictures')
-        .upload(fileName, formData, {
+        .upload(path, formData, {
           contentType: 'image/jpeg',
           upsert: true,
         });
@@ -143,7 +143,7 @@ export default function DriverEditProfileScreen() {
 
       const { data: urlData } = supabase.storage
         .from('profile-pictures')
-        .getPublicUrl(fileName);
+        .getPublicUrl(path);
 
       const publicUrl = urlData.publicUrl;
 
@@ -153,8 +153,8 @@ export default function DriverEditProfileScreen() {
 
       setProfilePic(publicUrl);
       Alert.alert('Success', 'Profile picture updated!');
-    } catch (error) {
-      Alert.alert('Error', 'Could not upload image. Please try again.');
+    } catch (error: any) {
+      Alert.alert('Upload Failed', error?.message ? `Could not upload image: ${error.message}` : 'Could not upload image. Please try again.');
     } finally {
       setUploadingPic(false);
     }

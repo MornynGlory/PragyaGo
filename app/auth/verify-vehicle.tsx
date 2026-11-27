@@ -64,16 +64,16 @@ export default function VerifyVehicleScreen() {
     }
   };
 
-  const uploadImage = async (uri: string, fileName: string): Promise<string> => {
+  const uploadImage = async (uri: string, path: string): Promise<string> => {
     const response = await fetch(uri);
     const blob = await response.blob();
     const arrayBuffer = await new Response(blob).arrayBuffer();
     const { error } = await supabase.storage
       .from('verification-docs')
-      .upload(fileName, arrayBuffer, { contentType: 'image/jpeg', upsert: true });
+      .upload(path, arrayBuffer, { contentType: 'image/jpeg', upsert: true });
     if (error) throw error;
-    const { data } = supabase.storage.from('verification-docs').getPublicUrl(fileName);
-    return data.publicUrl;
+    // Private bucket — save the storage path, not a public URL.
+    return path;
   };
 
   const handleSubmit = async () => {
@@ -84,17 +84,16 @@ export default function VerifyVehicleScreen() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { Alert.alert('Error', 'Please log in again.'); return; }
 
-      const timestamp = Date.now();
-      const [licenseUrl, insuranceUrl, roadworthyUrl] = await Promise.all([
-        uploadImage(images.license!, `license-${user.id}-${timestamp}.jpg`),
-        uploadImage(images.insurance!, `insurance-${user.id}-${timestamp}.jpg`),
-        uploadImage(images.roadworthy!, `roadworthy-${user.id}-${timestamp}.jpg`),
+      const [licensePath, insurancePath, roadworthyPath] = await Promise.all([
+        uploadImage(images.license!, `${user.id}/license.jpg`),
+        uploadImage(images.insurance!, `${user.id}/insurance.jpg`),
+        uploadImage(images.roadworthy!, `${user.id}/roadworthy.jpg`),
       ]);
 
       const { error } = await supabase.from('drivers').update({
-        license_url: licenseUrl,
-        insurance_url: insuranceUrl,
-        roadworthy_url: roadworthyUrl,
+        license_url: licensePath,
+        insurance_url: insurancePath,
+        roadworthy_url: roadworthyPath,
         vehicle_verification_status: 'pending',
       }).eq('profile_id', user.id);
 
@@ -103,7 +102,7 @@ export default function VerifyVehicleScreen() {
       router.replace('/auth/vehicle-pending' as any);
     } catch (err: any) {
       console.error('Upload error:', err);
-      Alert.alert('Upload Failed', err?.message || 'Failed to upload documents. Please try again.');
+      Alert.alert('Upload Failed', err?.message ? `Could not upload documents: ${err.message}` : 'Failed to upload documents. Please try again.');
     } finally {
       setUploading(false);
     }
