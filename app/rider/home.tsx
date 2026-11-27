@@ -38,6 +38,28 @@ import {
   View,
 } from 'react-native';
 import MapView, { AnimatedRegion, Marker, MarkerAnimated, Polyline } from 'react-native-maps';
+
+const TRICYCLE_ICON = require('@/assets/images/icon.png');
+
+function NearbyDriverMarker({ driver, children }: { driver: any; children: React.ReactNode }) {
+  const [tracks, setTracks] = useState(true);
+  const lat = parseFloat(driver.current_lat);
+  const lng = parseFloat(driver.current_lng);
+  useEffect(() => {
+    setTracks(true);
+    const t = setTimeout(() => setTracks(false), 800);
+    return () => clearTimeout(t);
+  }, [lat, lng]);
+  return (
+    <Marker
+      coordinate={{ latitude: lat, longitude: lng }}
+      anchor={{ x: 0.5, y: 0.5 }}
+      tracksViewChanges={tracks}
+    >
+      {children}
+    </Marker>
+  );
+}
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const GOOGLE_API_KEY = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyCVOaCgGucjGUokQilWaK93ZZgT41h821k') ?? '';
@@ -190,6 +212,13 @@ export default function RiderHomeScreen() {
   const rideStatusRef = useRef<string>('');
   const pulseLoopRef = useRef<Animated.CompositeAnimation | null>(null);
   const pulseAnim = useRef(new Animated.Value(0)).current;
+
+  const [userMarkerTracks, setUserMarkerTracks] = useState(true);
+  useEffect(() => {
+    setUserMarkerTracks(true);
+    const t = setTimeout(() => setUserMarkerTracks(false), 800);
+    return () => clearTimeout(t);
+  }, [userLat, userLng]);
   const driverLocationAnim = useRef<any>(
     new AnimatedRegion({ latitude: 0, longitude: 0, latitudeDelta: 0.01, longitudeDelta: 0.01 })
   ).current;
@@ -200,6 +229,7 @@ export default function RiderHomeScreen() {
   const regionZoneIdsRef = useRef<string[]>([]);
   const [selectedDestCoords, setSelectedDestCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [driverLocation, setDriverLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [trackingMarkerTracks, setTrackingMarkerTracks] = useState(true);
   const [routePoints, setRoutePoints] = useState<{ latitude: number; longitude: number }[]>([]);
   const [routeDistance, setRouteDistance] = useState<string | null>(null);
   const [discountResult, setDiscountResult] = useState<DiscountResult | null>(null);
@@ -483,6 +513,13 @@ export default function RiderHomeScreen() {
     } catch { setLoading(false); }
   };
 
+  useEffect(() => {
+    if (!driverLocation) return;
+    setTrackingMarkerTracks(true);
+    const t = setTimeout(() => setTrackingMarkerTracks(false), 800);
+    return () => clearTimeout(t);
+  }, [driverLocation?.latitude, driverLocation?.longitude]);
+
   const fetchNearbyDrivers = async () => {
     try {
       const { data: drivers } = await supabase
@@ -491,8 +528,29 @@ export default function RiderHomeScreen() {
         .eq('is_online', true)
         .not('current_lat', 'is', null)
         .not('current_lng', 'is', null);
-      console.log('Nearby drivers fetched:', drivers?.length);
-      if (drivers) setNearbyDrivers(drivers);
+      const riderLat = userLat ?? location?.latitude ?? null;
+      const riderLng = userLng ?? location?.longitude ?? null;
+      if (!drivers || riderLat == null || riderLng == null) {
+        if (drivers) setNearbyDrivers([]);
+        return;
+      }
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const R = 6371; // km
+      const distanceKm = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a = Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+      };
+      const within = drivers.filter((d: any) => {
+        const dLat = parseFloat(d.current_lat);
+        const dLng = parseFloat(d.current_lng);
+        if (Number.isNaN(dLat) || Number.isNaN(dLng)) return false;
+        return distanceKm(riderLat, riderLng, dLat, dLng) <= 5;
+      });
+      console.log('Nearby drivers fetched:', drivers.length, 'within 5km:', within.length);
+      setNearbyDrivers(within);
     } catch (error) { console.error(error); }
   };
 
@@ -730,9 +788,28 @@ export default function RiderHomeScreen() {
     } catch { return null; }
   };
 
+  const geocodeLabel = async (label: string): Promise<{ lat: number; lng: number } | null> => {
+    if (!GOOGLE_API_KEY || !label.trim()) return null;
+    try {
+      const params = new URLSearchParams({ address: label, key: GOOGLE_API_KEY, region: 'gh' });
+      const lat = location?.latitude;
+      const lng = location?.longitude;
+      if (lat != null && lng != null) {
+        params.set('bounds', `${lat - 0.2},${lng - 0.2}|${lat + 0.2},${lng + 0.2}`);
+      }
+      const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`);
+      const data = await res.json();
+      if (data.status !== 'OK' || !data.results?.length) return null;
+      const loc = data.results[0].geometry?.location;
+      return loc ? { lat: loc.lat, lng: loc.lng } : null;
+    } catch { return null; }
+  };
+
   const handleDestinationChange = (text: string) => {
     setDestination(text);
-    setFareEstimate(null);
+    setSelectedDestCoords(null);
+    clearFareState();
+    setFareError(null);
     if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
     if (text.length < 2) { setDestinationSuggestions([]); return; }
     destDebounceRef.current = setTimeout(async () => {
@@ -763,6 +840,11 @@ export default function RiderHomeScreen() {
 
   const handlePickupChange = (text: string) => {
     setPickupLocation(text);
+    if (text.trim().length === 0) {
+      setPickupLat(null);
+      setPickupLng(null);
+      setPickupLocation('My Current Location');
+    }
     if (pickupDebounceRef.current) clearTimeout(pickupDebounceRef.current);
     if (text.length < 2) { setPickupSuggestions([]); return; }
     pickupDebounceRef.current = setTimeout(async () => {
@@ -894,13 +976,13 @@ export default function RiderHomeScreen() {
   };
 
   useEffect(() => {
-    if (destination.trim().length > 0) {
+    if (selectedDestCoords) {
       calculateFareAuto();
     } else {
       clearFareState();
       setFareError(null);
     }
-  }, [destination, stops, selectedDestCoords, pickupLat, pickupLng]);
+  }, [stops, selectedDestCoords, pickupLat, pickupLng]);
 
   const requestedFitDoneRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1805,10 +1887,15 @@ export default function RiderHomeScreen() {
           </View>
         ) : (
           <MapView ref={mapRef} style={styles.map} customMapStyle={customMapStyle} mapType="standard" zoomEnabled={true} scrollEnabled={true}
+            showsUserLocation={Platform.OS === 'android'}
             initialRegion={{ latitude: location.latitude, longitude: location.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
             {userLat != null && userLng != null ? (
-              <Marker coordinate={{ latitude: userLat, longitude: userLng }} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={rideStatus === 'requested'}>
-                <View style={{ alignItems: 'center', justifyContent: 'center', width: 80, height: 80 }}>
+              <Marker
+                coordinate={{ latitude: userLat, longitude: userLng }}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={rideStatus === 'requested' ? true : userMarkerTracks}
+              >
+                <View collapsable={false} style={{ alignItems: 'center', justifyContent: 'center', width: 80, height: 80 }}>
                   {rideStatus === 'requested' ? (
                     <Animated.View
                       style={{
@@ -1847,16 +1934,8 @@ export default function RiderHomeScreen() {
               </Marker>
             ) : null}
             {nearbyDrivers.map((driver) => (
-              <Marker
-                key={driver.id}
-                coordinate={{
-                  latitude: parseFloat(driver.current_lat),
-                  longitude: parseFloat(driver.current_lng),
-                }}
-                anchor={{ x: 0.5, y: 0.5 }}
-                tracksViewChanges={false}
-              >
-                <View style={{
+              <NearbyDriverMarker key={driver.id} driver={driver}>
+                <View collapsable={false} style={{
                   width: 44, height: 44, borderRadius: 22,
                   backgroundColor: theme.green,
                   borderWidth: 2.5,
@@ -1868,13 +1947,18 @@ export default function RiderHomeScreen() {
                   shadowOpacity: 0.4,
                   shadowRadius: 6,
                 }}>
-                  <Text style={{ fontSize: 22 }}>🛺</Text>
+                  <Image source={TRICYCLE_ICON} style={{ width: 26, height: 26, borderRadius: 13 }} resizeMode="contain" />
                 </View>
-              </Marker>
+              </NearbyDriverMarker>
             ))}
             {driverLocation ? (
-              <MarkerAnimated coordinate={driverLocationAnim} title="Your Driver">
-                <View style={styles.trackingMarkerWrap}>
+              <MarkerAnimated
+                coordinate={driverLocationAnim}
+                title="Your Driver"
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={trackingMarkerTracks}
+              >
+                <View collapsable={false} style={styles.trackingMarkerWrap}>
                   <Animated.View
                     style={[
                       styles.pulseCircle,
@@ -1885,7 +1969,7 @@ export default function RiderHomeScreen() {
                     ]}
                   />
                   <View style={styles.tricycleMarker}>
-                    <Text style={styles.tricycleEmoji}>🛺</Text>
+                    <Image source={TRICYCLE_ICON} style={{ width: 28, height: 28, borderRadius: 14 }} resizeMode="contain" />
                   </View>
                 </View>
               </MarkerAnimated>
@@ -2300,10 +2384,18 @@ export default function RiderHomeScreen() {
                         if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
                         setDestination(item.label);
                         setDestinationSuggestions([]);
+                        let coords: { lat: number; lng: number } | null = null;
                         if (item.source === 'place' && item.placeId) {
-                          const coords = await fetchPlaceDetails(item.placeId);
-                          if (coords) setSelectedDestCoords(coords);
+                          coords = await fetchPlaceDetails(item.placeId);
+                        } else if (item.source === 'zone') {
+                          coords = await geocodeLabel(item.label);
+                        }
+                        if (coords) {
+                          setSelectedDestCoords(coords);
                           // useEffect watching selectedDestCoords will retrigger calculateFareAuto with the exact coords
+                        } else {
+                          clearFareState();
+                          setFareError('Choose your destination from the suggestions');
                         }
                       }}
                     >
