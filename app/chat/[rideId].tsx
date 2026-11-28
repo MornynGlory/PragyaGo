@@ -9,6 +9,7 @@ import {
   AppState,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -58,6 +59,7 @@ export default function ChatScreen() {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [senderRole, setSenderRole] = useState<'rider' | 'driver'>('rider');
   const [otherPersonName, setOtherPersonName] = useState('');
+  const [otherPhone, setOtherPhone] = useState<string | null>(null);
   const [driverId, setDriverId] = useState<string | null>(null);
   const [riderId, setRiderId] = useState<string | null>(null);
   const [rideEnded, setRideEnded] = useState(false);
@@ -126,17 +128,19 @@ export default function ChatScreen() {
     setRiderId(ride.rider_id);
     if (ride.status === 'completed' || ride.status === 'cancelled') setRideEnded(true);
 
-    // Resolve other person's name
+    // Resolve other person's name + phone
     if (isRider && ride.driver_id) {
       const { data: info } = await supabase.rpc('ride_driver_info', { p_ride_id: rideId });
       if (info?.full_name) setOtherPersonName(info.full_name);
+      if (info?.phone) setOtherPhone(info.phone);
     } else if (!isRider) {
       const { data: riderProfile } = await supabase
         .from('profiles')
-        .select('full_name')
+        .select('full_name, phone')
         .eq('id', ride.rider_id)
         .single();
       if (riderProfile?.full_name) setOtherPersonName(riderProfile.full_name);
+      if (riderProfile?.phone) setOtherPhone(riderProfile.phone);
     }
 
     // Load messages
@@ -306,7 +310,12 @@ export default function ChatScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBack}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.headerBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
           <Feather name="arrow-left" size={22} color="#fff" />
         </TouchableOpacity>
         <View style={styles.headerAvatar}>
@@ -315,7 +324,13 @@ export default function ChatScreen() {
         <View style={styles.headerInfo}>
           <Text style={styles.headerName} numberOfLines={1}>{otherPersonName || '...'}</Text>
         </View>
-        <TouchableOpacity style={styles.callBtn} onPress={() => router.push(`/call/${rideId}` as any)}>
+        <TouchableOpacity
+          style={[styles.callBtn, !otherPhone && { opacity: 0.5 }]}
+          onPress={() => otherPhone && Linking.openURL(`tel:${otherPhone}`)}
+          disabled={!otherPhone}
+          accessibilityRole="button"
+          accessibilityLabel="Call partner"
+        >
           <Feather name="phone" size={20} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -332,6 +347,7 @@ export default function ChatScreen() {
           renderItem={renderItem}
           style={styles.list}
           contentContainerStyle={[styles.listContent, messages.length === 0 && styles.listEmpty]}
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <Feather name="message-circle" size={40} color={theme.textMuted} />

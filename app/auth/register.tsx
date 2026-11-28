@@ -210,7 +210,7 @@ export default function RegisterScreen() {
     }
     if (m.includes('password') && m.includes('short')) return "Password doesn't meet the requirements.";
     if (m.includes('invalid email')) return 'Enter a valid email address.';
-    return 'Something went wrong creating your account. Please try again.';
+    return "Couldn't create your account. Check your internet and try again.";
   };
 
   const handleRegister = async () => {

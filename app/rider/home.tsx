@@ -218,6 +218,15 @@ export default function RiderHomeScreen() {
     const t = setTimeout(() => setUserMarkerTracks(false), 800);
     return () => clearTimeout(t);
   }, [userLat, userLng]);
+
+  const didKickoffNearbyRef = useRef(false);
+  useEffect(() => {
+    if (!didKickoffNearbyRef.current && userLat != null && userLng != null) {
+      didKickoffNearbyRef.current = true;
+      fetchNearbyDrivers();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLat, userLng]);
   const driverLocationAnim = useRef<any>(
     new AnimatedRegion({ latitude: 0, longitude: 0, latitudeDelta: 0.01, longitudeDelta: 0.01 })
   ).current;
@@ -241,6 +250,28 @@ export default function RiderHomeScreen() {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [hasBoarded, setHasBoarded] = useState(false);
   const [boardingLoading, setBoardingLoading] = useState(false);
+  const [boardingWaitTime, setBoardingWaitTime] = useState('0:00');
+  const boardingStartRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (rideStatus !== 'rider_boarding') {
+      boardingStartRef.current = null;
+      setBoardingWaitTime('0:00');
+      return;
+    }
+    if (boardingStartRef.current == null) boardingStartRef.current = Date.now();
+    const tick = () => {
+      const start = boardingStartRef.current;
+      if (start == null) return;
+      const elapsed = Math.floor((Date.now() - start) / 1000);
+      const m = Math.floor(elapsed / 60);
+      const s = elapsed % 60;
+      setBoardingWaitTime(`${m}:${s.toString().padStart(2, '0')}`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [rideStatus]);
   const [pickupLocation, setPickupLocation] = useState('My Current Location');
   const [pickupLat, setPickupLat] = useState<number | null>(null);
   const [pickupLng, setPickupLng] = useState<number | null>(null);
@@ -475,8 +506,8 @@ export default function RiderHomeScreen() {
 
   const fetchNearbyDrivers = async () => {
     try {
-      const riderLat = userLat ?? location?.latitude ?? null;
-      const riderLng = userLng ?? location?.longitude ?? null;
+      const riderLat = locationRef.current?.latitude ?? null;
+      const riderLng = locationRef.current?.longitude ?? null;
       if (riderLat == null || riderLng == null) return;
       const { data, error } = await supabase.rpc('nearby_drivers', {
         p_lat: riderLat,
@@ -501,8 +532,9 @@ export default function RiderHomeScreen() {
     //   { driver_id, profile_id, full_name, phone, avatar_url, vehicle_number,
     //     plate_number, pragya_color, rating, total_rides, current_lat, current_lng }
     setDriverInfo(data);
-    if (location && data.current_lat != null && data.current_lng != null) {
-      setEta(calculateETA(data.current_lat, data.current_lng, location.latitude, location.longitude));
+    const loc = locationRef.current;
+    if (loc && data.current_lat != null && data.current_lng != null) {
+      setEta(calculateETA(data.current_lat, data.current_lng, loc.latitude, loc.longitude));
     }
     if (data.current_lat != null && data.current_lng != null) {
       const coords = {
@@ -1162,7 +1194,7 @@ export default function RiderHomeScreen() {
       setFinalFare(finalFare);
       // paymentPanel will show automatically since rideStatus is payment_pending
     } catch (e) {
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.");
     }
   };
 
@@ -1583,7 +1615,7 @@ export default function RiderHomeScreen() {
 
   const handleShareRide = async () => {
     try {
-      const driverName = driverInfo?.profiles?.full_name || 'Your driver';
+      const driverName = driverInfo?.full_name || 'Your driver';
       const plateNumber = driverInfo?.plate_number || '';
       const pragyaColor = driverInfo?.pragya_color || '';
       const pickup = currentRide?.pickup_address || 'Current location';
@@ -1632,7 +1664,7 @@ export default function RiderHomeScreen() {
       setOtherCancelReason('');
       Alert.alert('Ride Cancelled', 'Your ride has been cancelled.');
     } catch (e) {
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.");
     } finally {
       setCancellingRide(false);
     }
@@ -1676,7 +1708,7 @@ export default function RiderHomeScreen() {
       setSelectedRating(0); setRatingComment(''); setCompletedRide(null); setDriverInfo(null); setEta(null);
     } catch (error) {
       console.error('Error submitting rating:', error);
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.");
     } finally {
       setSubmittingRating(false);
     }
@@ -1713,7 +1745,7 @@ export default function RiderHomeScreen() {
   const displayFare = finalFare
     ? (typeof finalFare === 'string' ? parseFloat(finalFare) : finalFare)
     : parseFloat(String(currentRide?.discounted_fare ?? currentRide?.fare_ghs ?? 0));
-  const driverInitials = (driverInfo?.profiles?.full_name || '')
+  const driverInitials = (driverInfo?.full_name || '')
     .split(' ').map((n: string) => n[0]).filter(Boolean).join('').toUpperCase().slice(0, 2) || '?';
 
   return (
@@ -1721,7 +1753,12 @@ export default function RiderHomeScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
       {!keyboardVisible && (
       <View style={styles.mapContainer}>
-        <TouchableOpacity style={[styles.bellBtn, { top: insets.top + 12, right: 16 }]} onPress={() => router.push('/notifications' as any)}>
+        <TouchableOpacity
+          style={[styles.bellBtn, { top: insets.top + 12, right: 16 }]}
+          onPress={() => router.push('/notifications' as any)}
+          accessibilityRole="button"
+          accessibilityLabel="Notifications"
+        >
           <Feather name="bell" size={22} color={theme.text} />
           {unreadCount > 0 ? (
             <View style={styles.bellBadge}>
@@ -1798,6 +1835,8 @@ export default function RiderHomeScreen() {
         {currentRide ? (
           <TouchableOpacity
             onPress={handleSOS}
+            accessibilityRole="button"
+            accessibilityLabel="Emergency SOS"
             style={{
               position: 'absolute',
               top: insets.top + 12,
@@ -1920,6 +1959,8 @@ export default function RiderHomeScreen() {
         {!loading && userLat != null && userLng != null ? (
           <TouchableOpacity
             style={styles.locateMeBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Recenter map on my location"
             onPress={() => {
               mapRef.current?.animateToRegion({
                 latitude: userLat,
@@ -1966,48 +2007,73 @@ export default function RiderHomeScreen() {
               theme={theme as any}
             />
           ) : null}
-          {driverInfo && ['accepted', 'rider_boarding', 'in_progress'].includes(rideStatus) ? (
+          {driverInfo && rideStatus === 'accepted' ? (
         <View style={styles.driverInlineCard}>
           <View style={styles.driverInlineTopRow}>
-            <View style={styles.driverInlineAvatar}>
-              <Text style={styles.driverInlineAvatarText}>{driverInitials}</Text>
-            </View>
+            {driverInfo?.avatar_url ? (
+              <Image source={{ uri: driverInfo.avatar_url }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+            ) : (
+              <View style={styles.driverInlineAvatar}>
+                <Text style={styles.driverInlineAvatarText}>{driverInitials}</Text>
+              </View>
+            )}
             <View style={styles.driverInlineInfo}>
-              <Text style={styles.driverInlineName} numberOfLines={1}>{driverInfo?.profiles?.full_name || 'Driver'}</Text>
-              <View style={styles.driverInlineBadgesRow}>
-                <View style={styles.pragyaColorBadge}>
-                  <View style={[styles.pragyaColorBadgeDot, { backgroundColor: PRAGYA_COLOR_MAP[driverInfo?.pragya_color] || theme.textMuted }]} />
-                  <Text style={styles.pragyaColorBadgeText}>
-                    {driverInfo?.pragya_color ? driverInfo.pragya_color.charAt(0).toUpperCase() + driverInfo.pragya_color.slice(1) : 'Unknown'}
-                  </Text>
-                </View>
-                <View style={styles.platePill}>
-                  <Text style={styles.platePillText}>{driverInfo?.plate_number || 'N/A'}</Text>
-                </View>
+              <Text style={styles.driverInlineName} numberOfLines={1}>{driverInfo?.full_name || 'Driver'}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                <Feather name="star" size={12} color="#F59E0B" />
+                <Text style={{ fontSize: 13, color: theme.textSecondary }}>
+                  {driverInfo?.rating ? Number(driverInfo.rating).toFixed(1) : 'New'}
+                </Text>
               </View>
             </View>
-            <View style={styles.driverInlineRating}>
-              <Feather name="star" size={14} color="#F59E0B" />
-              <Text style={styles.driverInlineRatingText}>{(driverInfo?.rating || 0).toFixed(1)}</Text>
+          </View>
+
+          <View style={{ marginTop: 14, alignItems: 'center' }}>
+            <Text style={{ fontSize: 28, fontWeight: '900', color: theme.text, letterSpacing: 1 }}>
+              {driverInfo?.plate_number || 'N/A'}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
+              <View style={styles.pragyaColorBadge}>
+                <View style={[styles.pragyaColorBadgeDot, { backgroundColor: PRAGYA_COLOR_MAP[driverInfo?.pragya_color] || theme.textMuted }]} />
+                <Text style={styles.pragyaColorBadgeText}>
+                  {driverInfo?.pragya_color ? driverInfo.pragya_color.charAt(0).toUpperCase() + driverInfo.pragya_color.slice(1) : 'Unknown'}
+                </Text>
+              </View>
+              {driverInfo?.vehicle_number ? (
+                <Text style={{ fontSize: 13, color: theme.textSecondary }}>#{driverInfo.vehicle_number}</Text>
+              ) : null}
             </View>
           </View>
-          <Text style={styles.driverInlineStatus}>
-            {rideStatus === 'rider_boarding' ? 'Driver has arrived' : 'Your driver is on the way'}
+
+          <Text style={[styles.driverInlineStatus, { marginTop: 12 }]}>
+            {eta ? `Arriving in ${eta}` : 'Your driver is on the way'}{routeDistance ? ` · ${routeDistance}` : ''}
           </Text>
+
           <View style={styles.driverInlineActions}>
-            <TouchableOpacity style={styles.driverInlineChatBtn} onPress={() => router.push(('/chat/' + currentRide.id) as any)}>
+            <TouchableOpacity
+              style={[styles.driverInlineCallBtn, !driverInfo?.phone && { opacity: 0.5 }]}
+              onPress={() => driverInfo?.phone && Linking.openURL(`tel:${driverInfo.phone}`)}
+              disabled={!driverInfo?.phone}
+              accessibilityRole="button"
+              accessibilityLabel="Call driver"
+            >
+              <Feather name="phone" size={18} color="#185FA5" />
+              <Text style={styles.driverInlineCallBtnText}>Call</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.driverInlineChatBtn}
+              onPress={() => router.push(('/chat/' + currentRide.id) as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Chat with driver"
+            >
               <Feather name="message-circle" size={18} color={theme.green} />
               <Text style={styles.driverInlineChatBtnText}>Chat</Text>
               {chatUnreadCount > 0 && (
                 <View style={{
-                  position: 'absolute',
-                  top: -6, right: -6,
-                  backgroundColor: theme.red,
-                  borderRadius: 10,
-                  minWidth: 18, height: 18,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  paddingHorizontal: 4,
+                  position: 'absolute', top: -6, right: -6,
+                  backgroundColor: theme.red, borderRadius: 10,
+                  minWidth: 18, height: 18, justifyContent: 'center',
+                  alignItems: 'center', paddingHorizontal: 4,
                 }}>
                   <Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>
                     {chatUnreadCount > 9 ? '9+' : chatUnreadCount}
@@ -2015,9 +2081,51 @@ export default function RiderHomeScreen() {
                 </View>
               )}
             </TouchableOpacity>
-            <TouchableOpacity style={styles.driverInlineCallBtn} onPress={() => router.push(('/call/' + currentRide.id) as any)}>
-              <Feather name="phone" size={18} color="#185FA5" />
-              <Text style={styles.driverInlineCallBtnText}>Call</Text>
+            <TouchableOpacity
+              style={[styles.driverInlineCallBtn, { backgroundColor: theme.redLight }]}
+              onPress={handleCancelRide}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel ride"
+            >
+              <Feather name="x" size={18} color={theme.red} />
+              <Text style={[styles.driverInlineCallBtnText, { color: theme.red }]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
+      {driverInfo && rideStatus === 'in_progress' ? (
+        <View style={styles.driverInlineCard}>
+          <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 4 }}>Heading to</Text>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }} numberOfLines={2}>
+            {currentRide?.dropoff_address || currentRide?.destination || 'Destination'}
+          </Text>
+          {(eta || routeDistance) ? (
+            <Text style={{ marginTop: 6, fontSize: 13, color: theme.textSecondary }}>
+              {eta ? `~${eta} remaining` : ''}{eta && routeDistance ? ' · ' : ''}{routeDistance || ''}
+            </Text>
+          ) : null}
+          <View style={[styles.driverInlineActions, { marginTop: 12 }]}>
+            <TouchableOpacity
+              style={styles.driverInlineChatBtn}
+              onPress={() => router.push(('/chat/' + currentRide.id) as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Chat with driver"
+            >
+              <Feather name="message-circle" size={18} color={theme.green} />
+              <Text style={styles.driverInlineChatBtnText}>Chat</Text>
+              {chatUnreadCount > 0 && (
+                <View style={{
+                  position: 'absolute', top: -6, right: -6,
+                  backgroundColor: theme.red, borderRadius: 10,
+                  minWidth: 18, height: 18, justifyContent: 'center',
+                  alignItems: 'center', paddingHorizontal: 4,
+                }}>
+                  <Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>
+                    {chatUnreadCount > 9 ? '9+' : chatUnreadCount}
+                  </Text>
+                </View>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -2026,7 +2134,35 @@ export default function RiderHomeScreen() {
       {currentRide && rideStatus === 'rider_boarding' ? (
         <View style={styles.boardingPanel}>
           <Feather name="check-circle" size={32} color={theme.green} />
-          <Text style={styles.boardingTitle}>Your driver is waiting outside</Text>
+          <Text style={styles.boardingTitle}>Your Pragya is here</Text>
+          <Text style={{ fontSize: 14, color: theme.textSecondary, textAlign: 'center', marginBottom: 6 }}>
+            Look for plate {driverInfo?.plate_number || '—'}
+            {driverInfo?.pragya_color ? ` · ${driverInfo.pragya_color.charAt(0).toUpperCase() + driverInfo.pragya_color.slice(1)}` : ''}
+          </Text>
+          <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 12 }}>
+            Waiting {boardingWaitTime}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+            <TouchableOpacity
+              style={[styles.driverInlineCallBtn, !driverInfo?.phone && { opacity: 0.5 }]}
+              onPress={() => driverInfo?.phone && Linking.openURL(`tel:${driverInfo.phone}`)}
+              disabled={!driverInfo?.phone}
+              accessibilityRole="button"
+              accessibilityLabel="Call driver"
+            >
+              <Feather name="phone" size={18} color="#185FA5" />
+              <Text style={styles.driverInlineCallBtnText}>Call</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.driverInlineChatBtn}
+              onPress={() => router.push(('/chat/' + currentRide.id) as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Chat with driver"
+            >
+              <Feather name="message-circle" size={18} color={theme.green} />
+              <Text style={styles.driverInlineChatBtnText}>Chat</Text>
+            </TouchableOpacity>
+          </View>
           {hasBoarded || currentRide.rider_confirmed_boarding ? (
             <Text style={styles.boardingWaitingText}>Waiting for driver to start the ride...</Text>
           ) : (
@@ -2511,54 +2647,6 @@ export default function RiderHomeScreen() {
         </View>
       </Modal>
 
-      {/* Driver Card Modal */}
-      <Modal visible={showDriverCard} transparent animationType="slide">
-        <View style={[styles.modalOverlay, { paddingTop: insets.top }]}>
-          <View style={styles.driverCard}>
-            <Text style={styles.driverCardTitle}>Your Driver</Text>
-            {(eta || routeDistance) && (
-              <View style={styles.etaBadge}>
-                <Text style={styles.etaText}>
-                  {routeDistance ? `${routeDistance}` : ''}{routeDistance && eta ? '  ·  ' : ''}{eta ? `ETA: ${eta}` : ''}
-                </Text>
-              </View>
-            )}
-            <View style={styles.driverPhotoSection}>
-              {driverInfo?.photo_url ? (
-                <Image source={{ uri: driverInfo.photo_url }} style={styles.driverPhoto} />
-              ) : (
-                <View style={styles.driverPhotoPlaceholder}><Text style={{ fontSize: 40 }}>👤</Text></View>
-              )}
-              <View style={styles.driverRatingBadge}>
-                <Text style={styles.driverRatingText}>⭐ {(driverInfo?.rating || 0).toFixed(1)}</Text>
-              </View>
-            </View>
-            <Text style={styles.driverName}>{driverInfo?.profiles?.full_name || 'Driver'}</Text>
-            <Text style={styles.driverRides}>{driverInfo?.total_rides || 0} rides completed</Text>
-            <View style={styles.pragyaDetails}>
-              <View style={styles.pragyaDetailRow}>
-                <Text style={styles.pragyaDetailLabel}>Pragya Color</Text>
-                <View style={styles.pragyaColorRow}>
-                  <View style={[styles.pragyaColorDot, { backgroundColor: PRAGYA_COLOR_MAP[driverInfo?.pragya_color] || '#999' }]} />
-                  <Text style={styles.pragyaDetailValue}>{driverInfo?.pragya_color ? driverInfo.pragya_color.charAt(0).toUpperCase() + driverInfo.pragya_color.slice(1) : 'Unknown'}</Text>
-                </View>
-              </View>
-              <View style={styles.pragyaDetailRow}>
-                <Text style={styles.pragyaDetailLabel}>Plate Number</Text>
-                <Text style={styles.pragyaDetailValue}>{driverInfo?.plate_number || 'Not set'}</Text>
-              </View>
-              <View style={[styles.pragyaDetailRow, { borderBottomWidth: 0 }]}>
-                <Text style={styles.pragyaDetailLabel}>Phone</Text>
-                <Text style={styles.pragyaDetailValue}>{driverInfo?.profiles?.phone || 'Not set'}</Text>
-              </View>
-            </View>
-            <TouchableOpacity style={styles.closeCardButton} onPress={() => setShowDriverCard(false)}>
-              <Text style={styles.closeCardButtonText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
       {/* Receipt Modal */}
       <Modal visible={showReceiptModal} transparent animationType="slide">
         <View style={[styles.modalOverlay, { paddingTop: insets.top }]}>
@@ -2585,7 +2673,7 @@ export default function RiderHomeScreen() {
               <View style={styles.receiptDetailRow}>
                 <Text style={styles.receiptDetailLabel}>Driver</Text>
                 <Text style={styles.receiptDetailValue}>
-                  {driverInfo?.profiles?.full_name || 'Your Driver'}{driverInfo?.plate_number ? ` · ${driverInfo.plate_number}` : ''}
+                  {driverInfo?.full_name || 'Your Driver'}{driverInfo?.plate_number ? ` · ${driverInfo.plate_number}` : ''}
                 </Text>
               </View>
               {completedRide?.actual_distance_km || completedRide?.expected_distance_km ? (
@@ -2639,14 +2727,14 @@ export default function RiderHomeScreen() {
             <Text style={styles.ratingTitle}>Ride Complete!</Text>
             <Text style={styles.ratingTopFare}>GH₵ {completedRide?.final_fare_ghs || completedRide?.fare_ghs}</Text>
             <Text style={styles.ratingSubtitle}>How was your experience?</Text>
-            {driverInfo?.photo_url ? (
-              <Image source={{ uri: driverInfo.photo_url }} style={styles.ratingDriverPhoto} />
+            {driverInfo?.avatar_url ? (
+              <Image source={{ uri: driverInfo.avatar_url }} style={styles.ratingDriverPhoto} />
             ) : (
               <View style={styles.ratingDriverPhotoPlaceholder}>
                 <Feather name="user" size={40} color={theme.green} />
               </View>
             )}
-            <Text style={styles.ratingDriverName}>{driverInfo?.profiles?.full_name || 'Your Driver'}</Text>
+            <Text style={styles.ratingDriverName}>{driverInfo?.full_name || 'Your Driver'}</Text>
             {completedRide?.discount_amount > 0 ? (
               <View style={styles.receiptBox}>
                 <Text style={styles.receiptRow}>Original fare: <Text style={styles.receiptValue}>GH₵ {completedRide.final_fare_ghs || completedRide.fare_ghs}</Text></Text>

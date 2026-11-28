@@ -6,7 +6,9 @@ import {
   Alert,
   AppState,
   AppStateStatus,
+  KeyboardAvoidingView,
   LayoutAnimation,
+  Linking,
   Platform,
   UIManager,
   View,
@@ -1151,7 +1153,7 @@ export default function DriverHome() {
 
     } catch (e: any) {
       console.error('Accept ride error:', e)
-      Alert.alert('Error', 'Something went wrong. Please try again.')
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.")
       setRideRequest(null)
     }
   }
@@ -1242,7 +1244,7 @@ export default function DriverHome() {
       Alert.alert('Arrived!', 'Waiting for rider to confirm boarding.')
     } catch (e: any) {
       console.error('Arrived at pickup error:', e)
-      Alert.alert('Error', 'Something went wrong. Please try again.')
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.")
     }
   }
 
@@ -1369,7 +1371,7 @@ export default function DriverHome() {
       }
     } catch (e) {
       console.log('Breakdown report error:', e)
-      Alert.alert('Error', 'Something went wrong. Please try again.')
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.")
     } finally {
       setReportingBreakdown(false)
     }
@@ -1653,7 +1655,7 @@ export default function DriverHome() {
             fareText={String(activeRide.fare_ghs ?? '0.00')}
             paymentMethod={activeRide.payment_method}
             onPressChat={() => router.push(('/chat/' + activeRide.id) as any)}
-            onPressCall={() => router.push(('/call/' + activeRide.id) as any)}
+            onPressCall={riderInfo?.phone ? () => Linking.openURL(`tel:${riderInfo.phone}`) : undefined}
             onPressPrimary={() => (rideStatus === 'in_progress' ? handleArrivedAtDestination() : handleArrivedAtPickup())}
             onPressCancel={rideStatus === 'accepted' ? () => setShowCancelModal(true) : undefined}
             onPressBreakdown={rideStatus === 'in_progress' ? () => setShowBreakdownModal(true) : undefined}
@@ -1735,8 +1737,11 @@ export default function DriverHome() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.riderActionBtn, { backgroundColor: theme.blueLight }]}
-                    onPress={() => router.push(('/call/' + activeRide.id) as any)}
+                    style={[styles.riderActionBtn, { backgroundColor: theme.blueLight }, !riderInfo?.phone && { opacity: 0.5 }]}
+                    onPress={() => riderInfo?.phone && Linking.openURL(`tel:${riderInfo.phone}`)}
+                    disabled={!riderInfo?.phone}
+                    accessibilityRole="button"
+                    accessibilityLabel="Call rider"
                   >
                     <Feather name="phone" size={18} color={theme.blue} />
                   </TouchableOpacity>
@@ -1975,13 +1980,16 @@ export default function DriverHome() {
       </Modal>
 
       <Modal visible={showBreakdownModal} transparent animationType="fade">
-        <View style={{
-          flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.6)',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: 24,
-        }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.6)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: 24,
+          }}
+        >
           <View style={{
             backgroundColor: theme.card,
             borderRadius: 16,
@@ -1996,7 +2004,11 @@ export default function DriverHome() {
               Select the reason that best describes what happened.
             </Text>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 320 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 320 }}
+              keyboardShouldPersistTaps="handled"
+            >
               {BREAKDOWN_REASONS.map((reason) => (
                 <TouchableOpacity
                   key={reason.label}
@@ -2057,7 +2069,7 @@ export default function DriverHome() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal

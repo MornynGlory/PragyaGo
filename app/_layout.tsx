@@ -107,15 +107,12 @@ export default function RootLayout() {
         <Stack.Screen name="rider" options={{ headerShown: false }} />
         <Stack.Screen name="rider-screens/gocash" options={{ headerShown: false }} />
         <Stack.Screen name="rider-screens/edit-profile" options={{ headerShown: false }} />
-        <Stack.Screen name="rider-screens/notifications" options={{ headerShown: false }} />
         <Stack.Screen name="driver" options={{ headerShown: false }} />
         <Stack.Screen name="driver-screens/wallet" options={{ headerShown: false }} />
         <Stack.Screen name="driver-screens/edit-profile" options={{ headerShown: false }} />
-        <Stack.Screen name="driver-screens/notifications" options={{ headerShown: false }} />
         <Stack.Screen name="support" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[rideId]" options={{ headerShown: false }} />
-        <Stack.Screen name="call/[rideId]" options={{ headerShown: false }} />
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 

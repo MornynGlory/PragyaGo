@@ -166,7 +166,7 @@ export default function RiderProfileScreen() {
       Alert.alert(
         'Account Deletion Requested',
         refundEligible
-          ? `Your account has been deactivated. You have 30 days to change your mind by logging back in.\n\nYour Go Cash balance of GH₵${refundAmount.toFixed(2)} will be refunded to your Mobile Money number within 3-5 business days.`
+          ? `Your account has been deactivated. You have 30 days to change your mind by logging back in.\n\nGo Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days; balances under GH₵ 15.00 are forfeited because of transfer charges. Your balance: GH₵ ${refundAmount.toFixed(2)}.`
           : 'Your account has been deactivated. You have 30 days to change your mind by logging back in. After 30 days your account will be permanently deleted.',
         [{ text: 'OK', onPress: () => router.replace('/') }]
       )
@@ -237,7 +237,7 @@ export default function RiderProfileScreen() {
           />
           <MenuItem
             icon="bell" iconColor="#2563eb" iconBg={theme.blueLight}
-            label="Notifications" onPress={() => router.push('/rider-screens/notifications' as any)}
+            label="Notifications" onPress={() => router.push('/notifications' as any)}
             styles={styles} theme={theme} last
           />
         </View>
@@ -389,7 +389,7 @@ export default function RiderProfileScreen() {
                 • Your profile and personal information{'\n'}
                 • Your ride history visibility{'\n'}
                 • Your saved preferences{'\n'}
-                • Go Cash balance below GH₵15.00
+                • Go Cash balances under GH₵ 15.00 are forfeited because of transfer charges
               </Text>
             </View>
 
@@ -406,7 +406,7 @@ export default function RiderProfileScreen() {
               <Text style={{ color: theme.green, fontSize: 13, lineHeight: 22 }}>
                 • Payment records (7 years){'\n'}
                 • Ride records anonymized (2 years){'\n'}
-                • Go Cash balance above GH₵15.00 will be refunded
+                • Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days
               </Text>
             </View>
 

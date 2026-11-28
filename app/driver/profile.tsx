@@ -111,7 +111,7 @@ export default function DriverSettingsScreen() {
         .single();
 
       if (driver && driver.commission_owed > 0) {
-        Alert.alert('Cannot Delete', `You have unpaid commission of GH₵${driver.commission_owed}. Please settle before deleting your account.`);
+        Alert.alert('Cannot Delete', `You have unpaid commission of GH₵ ${Number(driver.commission_owed || 0).toFixed(2)}. Please settle before deleting your account.`);
         setDeletingAccount(false);
         return;
       }
@@ -214,7 +214,7 @@ export default function DriverSettingsScreen() {
           <MenuItem icon="user" label="My Profile" onPress={() => router.push('/driver-screens/edit-profile' as any)} styles={styles} theme={theme} />
           <MenuItem icon="dollar-sign" label="My Wallet" onPress={() => router.push('/driver-screens/wallet' as any)} styles={styles} theme={theme} />
           <MenuItem icon="bar-chart-2" label="Daily Report" onPress={() => router.push('/driver/earnings' as any)} styles={styles} theme={theme} />
-          <MenuItem icon="bell" label="Notifications" onPress={() => router.push('/driver-screens/notifications' as any)} styles={styles} theme={theme} />
+          <MenuItem icon="bell" label="Notifications" onPress={() => router.push('/notifications' as any)} styles={styles} theme={theme} />
           <MenuItem icon="headphones" label="Support" onPress={() => router.push('/support' as any)} styles={styles} theme={theme} last />
         </View>
 
@@ -319,7 +319,8 @@ export default function DriverSettingsScreen() {
               </Text>
               <Text style={{ color: theme.green, fontSize: 13, lineHeight: 22 }}>
                 • Payment records (7 years){'\n'}
-                • Ride records anonymized (2 years)
+                • Ride records anonymized (2 years){'\n'}
+                • Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days; balances under GH₵ 15.00 are forfeited because of transfer charges
               </Text>
             </View>
 

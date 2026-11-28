@@ -38,14 +38,14 @@ export default function ForgotPasswordScreen() {
       });
 
       if (error || !data) {
-        Alert.alert('Error', 'Something went wrong. Please try again.');
+        Alert.alert('Error', "Couldn't connect. Check your internet and try again.");
         return;
       }
 
       setSentMessage(data.message || 'If an account exists for that number, we have sent reset instructions.');
       setSent(true);
     } catch {
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      Alert.alert('Error', "Couldn't connect. Check your internet and try again.");
     } finally {
       setLoading(false);
     }

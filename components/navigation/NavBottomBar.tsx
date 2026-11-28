@@ -30,7 +30,7 @@ export interface NavBottomBarProps {
   fareText: string
   paymentMethod: 'cash' | 'go_cash' | string
   onPressChat: () => void
-  onPressCall: () => void
+  onPressCall?: () => void
   onPressPrimary: () => void
   onPressCancel?: () => void
   onPressBreakdown?: () => void
@@ -130,10 +130,12 @@ export default function NavBottomBar({
 
         <TouchableOpacity
           onPress={onPressCall}
+          disabled={!onPressCall}
           style={{
             width: 40, height: 40, borderRadius: 20,
             backgroundColor: theme.blueLight,
             justifyContent: 'center', alignItems: 'center',
+            opacity: onPressCall ? 1 : 0.5,
           }}
         >
           <Feather name="phone" size={18} color={theme.blue} />
