@@ -226,7 +226,7 @@ export default function RiderProfileScreen() {
             styles={styles} theme={theme}
           />
           <MenuItem
-            icon="clock" iconColor="#2563eb" iconBg={theme.blueLight}
+            icon="clock" iconColor={theme.blue} iconBg={theme.blueLight}
             label="Ride History" onPress={() => router.push('/rider/history' as any)}
             styles={styles} theme={theme}
           />
@@ -236,7 +236,7 @@ export default function RiderProfileScreen() {
             styles={styles} theme={theme}
           />
           <MenuItem
-            icon="bell" iconColor="#2563eb" iconBg={theme.blueLight}
+            icon="bell" iconColor={theme.blue} iconBg={theme.blueLight}
             label="Notifications" onPress={() => router.push('/notifications' as any)}
             styles={styles} theme={theme} last
           />
@@ -248,7 +248,7 @@ export default function RiderProfileScreen() {
         <Text style={styles.sectionTitle}>SUPPORT</Text>
         <View style={styles.section}>
           <MenuItem
-            icon="help-circle" iconColor="#2563eb" iconBg={theme.blueLight}
+            icon="help-circle" iconColor={theme.blue} iconBg={theme.blueLight}
             label="Help Center" onPress={() => Linking.openURL('https://www.pragyago.com/help')}
             styles={styles} theme={theme}
           />
@@ -258,7 +258,7 @@ export default function RiderProfileScreen() {
             styles={styles} theme={theme}
           />
           <MenuItem
-            icon="headphones" iconColor="#7C3AED" iconBg="#EDE9FE"
+            icon="headphones" iconColor={theme.green} iconBg={theme.greenLight}
             label="Support" onPress={() => router.push('/support' as any)}
             styles={styles} theme={theme} last
           />
@@ -299,7 +299,7 @@ export default function RiderProfileScreen() {
             <Text style={styles.sectionTitle}>SWITCH</Text>
             <View style={styles.section}>
               <MenuItem
-                icon="truck" iconColor="#2563eb" iconBg={theme.blueLight}
+                icon="truck" iconColor={theme.blue} iconBg={theme.blueLight}
                 label="Switch to Driver Mode" onPress={() => router.replace('/driver/home' as any)}
                 styles={styles} theme={theme} last
               />

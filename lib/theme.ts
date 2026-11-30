@@ -23,7 +23,7 @@ export const lightTheme = {
   inputBorder: '#E5E7EB',
   placeholder: '#9CA3AF',
   overlay: 'rgba(0,0,0,0.5)',
-  statusBar: 'dark-content' as const,
+  statusBar: 'dark-content' as 'dark-content' | 'light-content',
 };
 
 export const darkTheme = {
@@ -49,7 +49,7 @@ export const darkTheme = {
   inputBorder: 'rgba(255,255,255,0.12)',
   placeholder: 'rgba(255,255,255,0.35)',
   overlay: 'rgba(0,0,0,0.7)',
-  statusBar: 'light-content' as const,
+  statusBar: 'light-content' as 'dark-content' | 'light-content',
 };
 
 export type Theme = typeof lightTheme;

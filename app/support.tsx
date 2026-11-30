@@ -21,12 +21,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 const CATEGORIES = ['Payment Issue', 'Driver Complaint', 'App Problem', 'Fare Dispute', 'Account Issue', 'Other'];
 
-const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-  open:        { bg: '#FEF3C7', text: '#92400E' },
-  in_progress: { bg: '#DBEAFE', text: '#1E40AF' },
-  resolved:    { bg: '#D1FAE5', text: '#065F46' },
-  closed:      { bg: '#F3F4F6', text: '#4B5563' },
-};
+const makeStatusColors = (c: ReturnType<typeof useTheme>): Record<string, { bg: string; text: string }> => ({
+  open:        { bg: c.amberLight, text: c.amber },
+  in_progress: { bg: c.blueLight, text: c.blue },
+  resolved:    { bg: c.greenLight, text: c.green },
+  closed:      { bg: c.input,      text: c.textSecondary },
+});
 
 export default function SupportScreen() {
   const theme = useTheme();
@@ -125,7 +125,8 @@ export default function SupportScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
           {tickets.map((ticket) => {
-            const ticketColors = STATUS_COLORS[ticket.status] ?? STATUS_COLORS.closed;
+            const statusColors = makeStatusColors(theme);
+            const ticketColors = statusColors[ticket.status] ?? statusColors.closed;
             return (
               <View key={ticket.id} style={styles.ticketCard}>
                 <View style={styles.ticketTop}>
@@ -237,7 +238,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
     ticketCategory: { fontSize: 12, color: c.green, fontWeight: '600', marginBottom: 6 },
     ticketMessage: { fontSize: 13, color: c.textSecondary, lineHeight: 18, marginBottom: 8 },
     ticketDate: { fontSize: 11, color: c.textSecondary },
-    replyBox: { marginTop: 10, backgroundColor: '#F0FDF7', borderRadius: 8, padding: 10, borderLeftWidth: 3, borderLeftColor: c.green },
+    replyBox: { marginTop: 10, backgroundColor: c.greenLight, borderRadius: 8, padding: 10, borderLeftWidth: 3, borderLeftColor: c.green },
     replyLabel: { fontSize: 11, fontWeight: '700', color: c.green, marginBottom: 4 },
     replyText: { fontSize: 13, color: c.text, lineHeight: 18 },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
@@ -248,7 +249,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
     fieldLabel: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 8, marginTop: 4 },
     categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
     categoryChip: { borderWidth: 1.5, borderColor: c.border, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: c.card },
-    categoryChipActive: { borderColor: c.green, backgroundColor: '#F0FDF7' },
+    categoryChipActive: { borderColor: c.green, backgroundColor: c.greenLight },
     categoryChipText: { fontSize: 12, color: c.textSecondary },
     categoryChipTextActive: { color: c.green, fontWeight: '700' },
     input: { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: c.text, backgroundColor: c.input, marginBottom: 14 },

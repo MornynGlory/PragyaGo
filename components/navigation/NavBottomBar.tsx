@@ -187,12 +187,12 @@ export default function NavBottomBar({
             <TouchableOpacity
               onPress={onPressCancel}
               style={{
-                borderWidth: 1, borderColor: '#d9534f',
+                borderWidth: 1, borderColor: theme.red,
                 paddingVertical: 12, borderRadius: 8,
                 alignItems: 'center', marginBottom: 8,
               }}
             >
-              <Text style={{ color: '#d9534f', fontWeight: '600' }}>Cancel Ride</Text>
+              <Text style={{ color: theme.red, fontWeight: '600' }}>Cancel Ride</Text>
             </TouchableOpacity>
           ) : null}
 
@@ -200,12 +200,12 @@ export default function NavBottomBar({
             <TouchableOpacity
               onPress={onPressBreakdown}
               style={{
-                borderWidth: 1, borderColor: '#d9534f',
+                borderWidth: 1, borderColor: theme.red,
                 paddingVertical: 12, borderRadius: 8,
                 alignItems: 'center',
               }}
             >
-              <Text style={{ color: '#d9534f', fontWeight: '600' }}>Report Breakdown</Text>
+              <Text style={{ color: theme.red, fontWeight: '600' }}>Report Breakdown</Text>
             </TouchableOpacity>
           ) : null}
         </View>

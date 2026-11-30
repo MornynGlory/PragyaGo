@@ -3,12 +3,13 @@ import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useRef, useState } from 'react'
-import { Linking, Modal, Text, TouchableOpacity, useColorScheme, View } from 'react-native'
+import { Linking, Modal, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native'
 import 'react-native-reanimated'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { version as currentVersion } from '../package.json'
 import { registerForPushNotifications } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
+import { useTheme } from '@/lib/theme'
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.mornynglory.pragyago'
 
@@ -17,6 +18,15 @@ if (process.env.NODE_ENV === 'production') {
   console.warn = () => {}
   console.debug = () => {}
 }
+
+// Cap accessibility text scaling so very large OS text settings can't break layouts.
+const TextAny = Text as any
+TextAny.defaultProps = TextAny.defaultProps || {}
+TextAny.defaultProps.maxFontSizeMultiplier = 1.3
+
+const TextInputAny = TextInput as any
+TextInputAny.defaultProps = TextInputAny.defaultProps || {}
+TextInputAny.defaultProps.maxFontSizeMultiplier = 1.3
 
 function compareVersions(v1: string, v2: string): number {
   const parts1 = v1.split('.').map(Number)
@@ -117,70 +127,86 @@ export default function RootLayout() {
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
       {showSoftUpdate && (
-        <View style={{
-          position: 'absolute',
-          top: 0, left: 0, right: 0,
-          backgroundColor: '#1D9E75',
-          padding: 12,
-          flexDirection: 'row',
-          alignItems: 'center',
-          zIndex: 9999,
-        }}>
-          <Text style={{ color: 'white', flex: 1, fontSize: 13 }}>
-            {updateMessage}
-          </Text>
-          <TouchableOpacity
-            onPress={() => Linking.openURL(PLAY_STORE_URL)}
-            style={{ marginRight: 8 }}
-          >
-            <Text style={{ color: 'white', fontWeight: '700', fontSize: 13 }}>Update</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setShowSoftUpdate(false)}>
-            <Feather name="x" size={18} color="white" />
-          </TouchableOpacity>
-        </View>
+        <UpdateBanner
+          message={updateMessage}
+          onUpdate={() => Linking.openURL(PLAY_STORE_URL)}
+          onDismiss={() => setShowSoftUpdate(false)}
+        />
       )}
 
       <Modal visible={showForceUpdate} transparent animationType="fade" onRequestClose={() => {}}>
-        <View style={{
-          flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.9)',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: 24,
-        }}>
-          <View style={{
-            backgroundColor: 'white',
-            borderRadius: 20,
-            padding: 28,
-            width: '100%',
-            alignItems: 'center',
-          }}>
-            <Text style={{ fontSize: 48, marginBottom: 16 }}>🛺</Text>
-            <Text style={{ fontSize: 22, fontWeight: '900', color: '#0D1F2D', textAlign: 'center', marginBottom: 12 }}>
-              Update Required
-            </Text>
-            <Text style={{ fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22, marginBottom: 28 }}>
-              {updateMessage}
-            </Text>
-            <TouchableOpacity
-              onPress={() => Linking.openURL(PLAY_STORE_URL)}
-              style={{
-                backgroundColor: '#1D9E75',
-                borderRadius: 14,
-                paddingVertical: 16,
-                paddingHorizontal: 32,
-                width: '100%',
-                alignItems: 'center',
-              }}
-            >
-              <Text style={{ color: 'white', fontSize: 17, fontWeight: '700' }}>
-                Update Now
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <ForceUpdateModal
+          message={updateMessage}
+          onUpdate={() => Linking.openURL(PLAY_STORE_URL)}
+        />
       </Modal>
     </SafeAreaProvider>
+  )
+}
+
+function UpdateBanner({ message, onUpdate, onDismiss }: { message: string; onUpdate: () => void; onDismiss: () => void }) {
+  const theme = useTheme()
+  return (
+    <View style={{
+      position: 'absolute',
+      top: 0, left: 0, right: 0,
+      backgroundColor: theme.green,
+      padding: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      zIndex: 9999,
+    }}>
+      <Text style={{ color: '#fff', flex: 1, fontSize: 13 }}>{message}</Text>
+      <TouchableOpacity onPress={onUpdate} style={{ marginRight: 8 }} accessibilityRole="button" accessibilityLabel="Update app">
+        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Update</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Dismiss update banner">
+        <Feather name="x" size={18} color="#fff" />
+      </TouchableOpacity>
+    </View>
+  )
+}
+
+function ForceUpdateModal({ message, onUpdate }: { message: string; onUpdate: () => void }) {
+  const theme = useTheme()
+  return (
+    <View style={{
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.9)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 24,
+    }}>
+      <View style={{
+        backgroundColor: theme.card,
+        borderRadius: 20,
+        padding: 28,
+        width: '100%',
+        alignItems: 'center',
+      }}>
+        <Text style={{ fontSize: 48, marginBottom: 16 }}>🛺</Text>
+        <Text style={{ fontSize: 22, fontWeight: '900', color: theme.text, textAlign: 'center', marginBottom: 12 }}>
+          Update Required
+        </Text>
+        <Text style={{ fontSize: 14, color: theme.textSecondary, textAlign: 'center', lineHeight: 22, marginBottom: 28 }}>
+          {message}
+        </Text>
+        <TouchableOpacity
+          onPress={onUpdate}
+          style={{
+            backgroundColor: theme.green,
+            borderRadius: 14,
+            paddingVertical: 16,
+            paddingHorizontal: 32,
+            width: '100%',
+            alignItems: 'center',
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Update app now"
+        >
+          <Text style={{ color: '#fff', fontSize: 17, fontWeight: '700' }}>Update Now</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   )
 }

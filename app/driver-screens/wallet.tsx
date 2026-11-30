@@ -301,8 +301,8 @@ export default function DriverWalletScreen() {
 
   const txnColor = (type: string) => {
     if (type === 'topup') return theme.green;
-    if (type === 'commission_deduction') return '#FF3B30';
-    return '#185FA5';
+    if (type === 'commission_deduction') return theme.red;
+    return theme.blue;
   };
 
   const formatDate = (iso: string) => {
@@ -458,7 +458,7 @@ export default function DriverWalletScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(insets.bottom + 16, 32) }}
         >
-          <View style={[styles.balanceCard, { backgroundColor: '#185FA5' }]}>
+          <View style={[styles.balanceCard, { backgroundColor: theme.blue }]}>
             <Text style={styles.balanceLabel}>Go Cash Earnings</Text>
             <Text style={styles.balanceAmount}>GH₵ {goCashEarnings.toFixed(2)}</Text>
             {goCashLocked && (
@@ -513,10 +513,10 @@ export default function DriverWalletScreen() {
                 {[20, 50, 100, 200].map((amt) => (
                   <TouchableOpacity
                     key={amt}
-                    style={[styles.quickBtn, { borderColor: '#185FA5' }]}
+                    style={[styles.quickBtn, { borderColor: theme.blue }]}
                     onPress={() => setWithdrawAmount(String(Math.min(amt, goCashEarnings)))}
                   >
-                    <Text style={[styles.quickBtnText, { color: '#185FA5' }]}>GH₵ {amt}</Text>
+                    <Text style={[styles.quickBtnText, { color: theme.blue }]}>GH₵ {amt}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -565,7 +565,7 @@ export default function DriverWalletScreen() {
 
       {/* Paystack payment modal — PaystackProvider lives here so the WebView stays in-app */}
       <Modal visible={showPaystack} animationType="slide" transparent={false}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
           <TouchableOpacity onPress={() => setShowPaystack(false)} style={styles.modalClose}>
             <Text style={styles.modalCloseText}>✕ Close</Text>
           </TouchableOpacity>
@@ -602,10 +602,10 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   balanceAmount: { fontSize: 36, fontWeight: 'bold', color: '#fff' },
   lockedBadge: { marginTop: 12, backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6 },
   lockedText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  commissionCard: { backgroundColor: '#FFE5E5', margin: 16, marginTop: 0, borderRadius: 12, padding: 16, borderLeftWidth: 4, borderLeftColor: '#FF3B30' },
-  commissionLabel: { fontSize: 13, color: '#FF3B30', fontWeight: '600', marginBottom: 4 },
-  commissionAmount: { fontSize: 24, fontWeight: 'bold', color: '#FF3B30', marginBottom: 6 },
-  commissionNote: { fontSize: 12, color: '#CC2200', lineHeight: 18 },
+  commissionCard: { backgroundColor: c.redLight, margin: 16, marginTop: 0, borderRadius: 12, padding: 16, borderLeftWidth: 4, borderLeftColor: c.red },
+  commissionLabel: { fontSize: 13, color: c.red, fontWeight: '600', marginBottom: 4 },
+  commissionAmount: { fontSize: 24, fontWeight: 'bold', color: c.red, marginBottom: 6 },
+  commissionNote: { fontSize: 12, color: c.red, lineHeight: 18 },
   section: { backgroundColor: c.card, margin: 16, marginTop: 0, borderRadius: 12, padding: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '600', color: c.text, marginBottom: 14 },
   input: { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: c.text, backgroundColor: c.input, marginBottom: 12 },
@@ -614,7 +614,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   quickBtnText: { fontSize: 13, fontWeight: '600', color: c.green },
   actionButton: { paddingVertical: 14, borderRadius: 10, alignItems: 'center' },
   walletButton: { backgroundColor: c.green },
-  goCashButton: { backgroundColor: '#185FA5' },
+  goCashButton: { backgroundColor: c.blue },
   buttonDisabled: { opacity: 0.6 },
   actionButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
   networkRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },

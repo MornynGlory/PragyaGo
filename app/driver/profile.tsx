@@ -33,6 +33,7 @@ export default function DriverSettingsScreen() {
   const [rating, setRating] = useState(0);
   const [totalRides, setTotalRides] = useState(0);
 
+  const [myRatings, setMyRatings] = useState<any[]>([]);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionReason, setDeletionReason] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -63,9 +64,22 @@ export default function DriverSettingsScreen() {
         setRating(driver.rating || 0);
         setTotalRides(driver.total_rides || 0);
       }
+      const { data: ratingRows } = await supabase
+        .from('ratings')
+        .select('id, score, comment, created_at')
+        .eq('rated_user', user.id)
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (ratingRows) setMyRatings(ratingRows);
     } catch (error) {
       console.error('Error fetching profile:', error);
     }
+  };
+
+  const formatRatingDate = (iso: string) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
   const handleLogout = () => {
@@ -221,6 +235,41 @@ export default function DriverSettingsScreen() {
         {/* Switch mode */}
         <View style={styles.section}>
           <MenuItem icon="refresh-cw" label="Switch to Rider Mode" onPress={() => router.replace('/rider/home' as any)} styles={styles} theme={theme} last />
+        </View>
+
+        {/* My ratings */}
+        <View style={{ marginHorizontal: 16, marginTop: 16 }}>
+          <Text style={styles.sectionHeading}>My ratings</Text>
+          <View style={styles.section}>
+            {myRatings.length === 0 ? (
+              <View style={{ padding: 20, alignItems: 'center' }}>
+                <Text style={{ color: theme.textSecondary, fontSize: 13 }}>No ratings yet</Text>
+              </View>
+            ) : (
+              myRatings.map((r, i) => (
+                <View
+                  key={r.id}
+                  style={[
+                    styles.ratingRow,
+                    i === myRatings.length - 1 && styles.menuItemLast,
+                  ]}
+                >
+                  <View style={styles.ratingHeader}>
+                    <Text style={styles.ratingStars}>
+                      {'★'.repeat(Math.max(0, Math.min(5, Math.round(r.score || 0))))}
+                      <Text style={{ color: theme.border }}>
+                        {'★'.repeat(5 - Math.max(0, Math.min(5, Math.round(r.score || 0))))}
+                      </Text>
+                    </Text>
+                    <Text style={styles.ratingDate}>{formatRatingDate(r.created_at)}</Text>
+                  </View>
+                  {!!r.comment && (
+                    <Text style={styles.ratingComment}>{r.comment}</Text>
+                  )}
+                </View>
+              ))
+            )}
+          </View>
         </View>
 
         {/* Privacy */}
@@ -448,7 +497,7 @@ function MenuItem({ icon, label, onPress, styles, theme, destructive, last }: {
 function makeStyles(c: ReturnType<typeof useTheme>) {
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: c.background2 },
-    header: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 24, backgroundColor: '#1D9E75' },
+    header: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 24, backgroundColor: c.green },
     avatar: { width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: '#fff', marginBottom: 12 },
     avatarPlaceholder: { width: 88, height: 88, borderRadius: 44, backgroundColor: 'rgba(255,255,255,0.25)', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)', marginBottom: 12 },
     initials: { fontSize: 30, fontWeight: '700', color: '#fff' },
@@ -465,5 +514,11 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
     menuIconBox: { width: 34, height: 34, borderRadius: 8, backgroundColor: c.greenLight, justifyContent: 'center', alignItems: 'center' },
     menuIconBoxRed: { backgroundColor: c.redLight },
     menuLabel: { flex: 1, fontSize: 15, fontWeight: '500', color: c.text },
+    sectionHeading: { fontSize: 13, fontWeight: '700', color: c.textSecondary, marginBottom: 8, marginLeft: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
+    ratingRow: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+    ratingHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+    ratingStars: { fontSize: 14, color: '#F59E0B', fontWeight: '700' },
+    ratingDate: { fontSize: 12, color: c.textSecondary },
+    ratingComment: { fontSize: 13, color: c.text, lineHeight: 19 },
   });
 }

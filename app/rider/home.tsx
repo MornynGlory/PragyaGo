@@ -34,6 +34,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   Vibration,
   View,
 } from 'react-native';
@@ -281,6 +282,21 @@ export default function RiderHomeScreen() {
   const pickupDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const { height: windowHeight } = useWindowDimensions();
+  const [panelMode, setPanelMode] = useState<'idle' | 'search' | 'confirm'>('idle');
+
+  // Progressive sheet: once a destination resolves to a fare, jump to confirm;
+  // clearing the destination falls back to search/idle.
+  useEffect(() => {
+    if (fareEstimate && selectedDestCoords) {
+      setPanelMode('confirm');
+    } else if (panelMode === 'confirm') {
+      setPanelMode('search');
+    }
+  }, [fareEstimate, selectedDestCoords]);
+
+  // When a ride ends and we return to the empty home, drop back to the idle card.
+  useEffect(() => { if (!currentRide) setPanelMode('idle'); }, [currentRide]);
 
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () => {
@@ -1885,6 +1901,7 @@ export default function RiderHomeScreen() {
         ) : (
           <MapView ref={mapRef} style={styles.map} customMapStyle={customMapStyle} mapType="standard" zoomEnabled={true} scrollEnabled={true}
             showsUserLocation={Platform.OS === 'android'}
+            showsMyLocationButton={false}
             initialRegion={{ latitude: location.latitude, longitude: location.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
             {userLat != null && userLng != null ? (
               <Marker
@@ -1990,7 +2007,7 @@ export default function RiderHomeScreen() {
               });
             }}
           >
-            <Feather name="navigation" size={20} color="#185FA5" />
+            <Feather name="navigation" size={20} color={theme.blue} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -2074,7 +2091,7 @@ export default function RiderHomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Call driver"
             >
-              <Feather name="phone" size={18} color="#185FA5" />
+              <Feather name="phone" size={18} color={theme.blue} />
               <Text style={styles.driverInlineCallBtnText}>Call</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -2167,7 +2184,7 @@ export default function RiderHomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Call driver"
             >
-              <Feather name="phone" size={18} color="#185FA5" />
+              <Feather name="phone" size={18} color={theme.blue} />
               <Text style={styles.driverInlineCallBtnText}>Call</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -2334,35 +2351,85 @@ export default function RiderHomeScreen() {
         </View>
       ) : null}
 
-      {!currentRide ? (
+      {!currentRide && panelMode === 'idle' ? (
         <View
-          style={[
-            {
-              backgroundColor: theme.card,
-              borderTopLeftRadius: keyboardVisible ? 0 : 24,
-              borderTopRightRadius: keyboardVisible ? 0 : 24,
-              paddingTop: 16,
-              paddingBottom: Math.max(insets.bottom, 16),
-              elevation: 8,
-            },
-            keyboardVisible ? { flex: 1 } : { maxHeight: '65%' }
-          ]}
+          style={{
+            backgroundColor: theme.card,
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            paddingHorizontal: 20,
+            paddingTop: 16,
+            paddingBottom: Math.max(insets.bottom, 16) + 8,
+            elevation: 8,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 8,
+          }}
         >
+          <TouchableOpacity
+            onPress={() => setPanelMode('search')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Enter destination"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: theme.input,
+              borderRadius: 14,
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+              gap: 10,
+            }}
+          >
+            <Feather name="search" size={18} color={theme.textSecondary} />
+            <Text style={{ flex: 1, fontSize: 15, color: theme.textSecondary, fontWeight: '600' }}>
+              Where to?
+            </Text>
+          </TouchableOpacity>
+          <Text style={[styles.driversCount, { marginTop: 10, marginBottom: 0 }]}>
+            {nearbyDrivers.length > 0 ? `🛺 ${nearbyDrivers.length} Pragya driver${nearbyDrivers.length > 1 ? 's' : ''} nearby` : '😔 No drivers nearby right now'}
+          </Text>
+        </View>
+      ) : null}
+
+      {!currentRide && panelMode === 'search' ? (
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: theme.card,
+            paddingTop: insets.top + 8,
+            paddingBottom: Math.max(insets.bottom, 12),
+            elevation: 8,
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 8 }}>
+            <TouchableOpacity
+              onPress={() => { Keyboard.dismiss(); setPanelMode('idle'); }}
+              style={{ padding: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Feather name="arrow-left" size={22} color={theme.text} />
+            </TouchableOpacity>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: theme.text, marginLeft: 6 }}>Plan your ride</Text>
+          </View>
           <ScrollView
             ref={scrollViewRef}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="none"
             showsVerticalScrollIndicator={false}
-            bounces={false}
             contentContainerStyle={{
               paddingHorizontal: 20,
-              paddingBottom: 16,
+              paddingBottom: 24,
+              flexGrow: 1,
             }}
           >
-          <Text style={styles.panelTitle}>Where do you want to go?</Text>
-          <Text style={styles.driversCount}>
-            {nearbyDrivers.length > 0 ? `🛺 ${nearbyDrivers.length} Pragya driver${nearbyDrivers.length > 1 ? 's' : ''} nearby` : '😔 No drivers nearby right now'}
-          </Text>
           {/* Pickup location */}
           <View style={styles.pickupInputContainer}>
             {editingPickup ? (
@@ -2373,7 +2440,7 @@ export default function RiderHomeScreen() {
                   value={pickupLocation}
                   onChangeText={handlePickupChange}
                   autoFocus
-                  placeholderTextColor="#999"
+                  placeholderTextColor={theme.placeholder}
                 />
                 <TouchableOpacity style={styles.clearBtn} onPress={resetPickupToGPS}>
                   <Text style={styles.clearBtnText}>✕</Text>
@@ -2547,38 +2614,107 @@ export default function RiderHomeScreen() {
           {calculatingFare ? (
             <ActivityIndicator color={theme.green} style={{ marginVertical: 12 }} />
           ) : null}
-          {fareEstimate ? (
-            <View style={styles.fareBadgeWrapper}>
-              <View style={styles.fareBadge}>
-                <Text style={styles.fareBadgeAmount}>GH₵ {Math.ceil(fareEstimate)}</Text>
-                <Text style={styles.fareBadgeLabel}>Estimated Fare</Text>
-              </View>
-              {distanceEstimated ? (
-                <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 6, textAlign: 'center' }}>
-                  Couldn't measure the distance — fare is an estimate.
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
           {!calculatingFare && !fareEstimate && fareError ? (
             <Text style={{ fontSize: 13, color: theme.textSecondary, textAlign: 'center', marginVertical: 12 }}>
               {fareError}
             </Text>
           ) : null}
-          <View style={styles.paymentContainer}>
-            <Text style={styles.paymentLabel}>Payment Method</Text>
-            <View style={styles.paymentOptions}>
-              <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'cash' ? styles.paymentActiveCash : null]} onPress={() => setPaymentMethod('cash')}>
-                <Text style={[styles.paymentText, paymentMethod === 'cash' ? styles.paymentTextActive : null]}>Cash</Text>
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {!currentRide && panelMode === 'confirm' ? (
+        <View
+          style={{
+            backgroundColor: theme.card,
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            paddingTop: 12,
+            paddingBottom: Math.max(insets.bottom, 12) + 8,
+            elevation: 10,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.1,
+            shadowRadius: 10,
+            maxHeight: windowHeight * 0.75,
+          }}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 12, flexGrow: 1 }}
+          >
+            {/* Route summary */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+              <TouchableOpacity
+                onPress={() => setPanelMode('search')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Edit route"
+                style={{ paddingRight: 10 }}
+              >
+                <Feather name="edit-2" size={16} color={theme.textSecondary} />
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'go_cash' ? styles.paymentActiveMomo : null]} onPress={() => setPaymentMethod('go_cash')}>
-                <Text style={[styles.paymentText, paymentMethod === 'go_cash' ? styles.paymentTextActive : null]}>Go Cash</Text>
-              </TouchableOpacity>
+              <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: theme.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                Route
+              </Text>
             </View>
-          </View>
-          <TouchableOpacity style={[styles.requestButton, requesting && styles.buttonDisabled]} onPress={requestRide} disabled={requesting}>
-            {requesting ? <ActivityIndicator color="#fff" /> : <Text style={styles.requestButtonText}>🛺 Request Pragya</Text>}
-          </TouchableOpacity>
+            <View style={{ flexDirection: 'row', marginBottom: 14 }}>
+              <View style={{ alignItems: 'center', width: 18, paddingTop: 6 }}>
+                <View style={styles.connectorDotGreen} />
+                {stops.length > 0 ? stops.map((_, i) => (
+                  <React.Fragment key={`sep-${i}`}>
+                    <View style={[styles.connectorLine, { height: 20 }]} />
+                    <View style={[styles.connectorDotGreen, { backgroundColor: theme.textSecondary }]} />
+                  </React.Fragment>
+                )) : null}
+                <View style={[styles.connectorLine, { height: 20 }]} />
+                <View style={styles.connectorDotBlue} />
+              </View>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={{ fontSize: 14, color: theme.text, marginBottom: 4 }} numberOfLines={2}>
+                  {pickupLat ? pickupLocation : 'My Current Location'}
+                </Text>
+                {stops.map((s, i) => (
+                  <Text key={i} style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 4 }} numberOfLines={2}>
+                    {s}
+                  </Text>
+                ))}
+                <Text style={{ fontSize: 14, color: theme.text, fontWeight: '600' }} numberOfLines={2}>
+                  {destination}
+                </Text>
+              </View>
+            </View>
+
+            {fareEstimate ? (
+              <View style={styles.fareBadgeWrapper}>
+                <View style={styles.fareBadge}>
+                  <Text style={styles.fareBadgeAmount}>GH₵ {Math.ceil(fareEstimate)}</Text>
+                  <Text style={styles.fareBadgeLabel}>Estimated Fare</Text>
+                </View>
+                {distanceEstimated ? (
+                  <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 6, textAlign: 'center' }}>
+                    Couldn't measure the distance — fare is an estimate.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View style={styles.paymentContainer}>
+              <Text style={styles.paymentLabel}>Payment Method</Text>
+              <View style={styles.paymentOptions}>
+                <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'cash' ? styles.paymentActiveCash : null]} onPress={() => setPaymentMethod('cash')}>
+                  <Text style={[styles.paymentText, paymentMethod === 'cash' ? styles.paymentTextActive : null]}>Cash</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'go_cash' ? styles.paymentActiveMomo : null]} onPress={() => setPaymentMethod('go_cash')}>
+                  <Text style={[styles.paymentText, paymentMethod === 'go_cash' ? styles.paymentTextActive : null]}>Go Cash</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity style={[styles.requestButton, requesting && styles.buttonDisabled]} onPress={requestRide} disabled={requesting}>
+              {requesting ? <ActivityIndicator color="#fff" /> : <Text style={styles.requestButtonText}>🛺 Request Pragya</Text>}
+            </TouchableOpacity>
           </ScrollView>
         </View>
       ) : null}
@@ -2635,7 +2771,7 @@ export default function RiderHomeScreen() {
       {/* Fare Accept Modal */}
       <Modal visible={showFareAcceptModal} transparent animationType="slide">
         <View style={[styles.modalOverlay, { paddingTop: insets.top }]}>
-          <View style={styles.fareAcceptCard}>
+          <View style={[styles.fareAcceptCard, { paddingBottom: insets.bottom + 24 }]}>
             <Text style={styles.fareAcceptTitle}>Fare Updated</Text>
             <Text style={styles.fareAcceptSubtitle}>
               {currentRide?.expected_distance_km && currentRide?.actual_distance_km
@@ -2801,7 +2937,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   map: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { marginTop: 12, fontSize: 14, color: c.textSecondary },
-  rideStatusBanner: { backgroundColor: '#185FA5', padding: 16, borderRadius: 10 },
+  rideStatusBanner: { backgroundColor: c.blue, padding: 16, borderRadius: 10 },
   dispatchAttemptText: { fontSize: 12, color: '#E6F1FB', marginBottom: 2 },
   driverInlineCard: { backgroundColor: c.card, borderLeftWidth: 4, borderLeftColor: c.green, borderRadius: 16, padding: 16, marginBottom: 12 },
   driverInlineTopRow: { flexDirection: 'row', alignItems: 'center' },
@@ -2822,7 +2958,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   driverInlineChatBtn: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, backgroundColor: c.greenLight, borderRadius: 10, paddingVertical: 10 },
   driverInlineChatBtnText: { fontSize: 13, fontWeight: '600', color: c.green },
   driverInlineCallBtn: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, backgroundColor: c.blueLight, borderRadius: 10, paddingVertical: 10 },
-  driverInlineCallBtnText: { fontSize: 13, fontWeight: '600', color: '#185FA5' },
+  driverInlineCallBtnText: { fontSize: 13, fontWeight: '600', color: c.blue },
   rideStatusText: { fontSize: 15, fontWeight: 'bold', color: '#fff', marginBottom: 4 },
   rideStatusSub: { fontSize: 13, color: '#E6F1FB', marginBottom: 2 },
   rideStatusStops: { fontSize: 12, color: '#E6F1FB', marginBottom: 2, fontStyle: 'italic' },
@@ -2844,8 +2980,8 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   paymentPanelMethod: { fontSize: 13, color: c.textSecondary, marginBottom: 16 },
   paymentPanelButton: { backgroundColor: c.green, borderRadius: 14, paddingVertical: 16, width: '100%', alignItems: 'center' },
   paymentPanelButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  viewDriverButton: { flex: 1, backgroundColor: '#fff', paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  viewDriverButtonText: { color: '#185FA5', fontWeight: 'bold', fontSize: 14 },
+  viewDriverButton: { flex: 1, backgroundColor: c.card, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  viewDriverButtonText: { color: c.blue, fontWeight: 'bold', fontSize: 14 },
   panelTitle: { fontSize: 18, fontWeight: 'bold', color: c.text, marginBottom: 4 },
   driversCount: { fontSize: 13, color: c.green, marginBottom: 12 },
   inputLabel: { fontSize: 13, fontWeight: '600', color: c.textSecondary, marginBottom: 6 },
@@ -2859,8 +2995,8 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   routeConnector: { paddingLeft: 16, paddingVertical: 3 },
   connectorContent: { alignItems: 'center', width: 12 },
   connectorDotGreen: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.green },
-  connectorLine: { width: 2, height: 14, backgroundColor: '#CBD5E1', marginVertical: 1 },
-  connectorDotBlue: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#185FA5' },
+  connectorLine: { width: 2, height: 14, backgroundColor: c.border, marginVertical: 1 },
+  connectorDotBlue: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.blue },
   destInputContainer: { position: 'relative', zIndex: 9999, marginBottom: 10 },
   inputWrapper: { position: 'relative' },
   inputWithClear: { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 16, paddingRight: 40, paddingVertical: 12, fontSize: 14, backgroundColor: c.input, color: c.text },
@@ -2869,7 +3005,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   stopsContainer: { backgroundColor: c.input, borderRadius: 8, padding: 10, marginBottom: 10 },
   stopsTitle: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 8 },
   stopRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 0.5, borderBottomColor: c.border },
-  stopNumber: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#2563eb', color: '#fff', textAlign: 'center', lineHeight: 24, fontSize: 12, fontWeight: 'bold', marginRight: 10 },
+  stopNumber: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.blue, color: '#fff', textAlign: 'center', lineHeight: 24, fontSize: 12, fontWeight: 'bold', marginRight: 10 },
   stopText: { flex: 1, fontSize: 13, color: c.text },
   removeStop: { fontSize: 16, color: c.red, paddingHorizontal: 8 },
   addStopRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
@@ -2878,9 +3014,9 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   addStopButtonText: { color: '#fff', fontWeight: '600', fontSize: 13 },
   estimateButton: { backgroundColor: c.card, paddingVertical: 10, borderRadius: 8, alignItems: 'center', marginBottom: 10 },
   estimateButtonText: { color: c.text, fontWeight: '600' },
-  fareContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#E1F5EE', padding: 12, borderRadius: 8, marginBottom: 10 },
+  fareContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: c.greenLight, padding: 12, borderRadius: 8, marginBottom: 10 },
   fareInfo: { flex: 1, marginRight: 8 },
-  fareLabel: { fontSize: 14, color: '#085041', fontWeight: '600' },
+  fareLabel: { fontSize: 14, color: c.green, fontWeight: '600' },
   fareNote: { fontSize: 11, color: c.green, marginTop: 1 },
   fareBadgeWrapper: { marginBottom: 12, alignItems: 'center' },
   fareBadge: { backgroundColor: c.green, borderRadius: 12, paddingVertical: 16, paddingHorizontal: 24, alignItems: 'center', width: '100%', shadowColor: c.green, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 8, elevation: 6, marginBottom: 8 },
@@ -2891,18 +3027,18 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   fareDistanceText: { fontSize: 11, color: c.textSecondary, textAlign: 'center', marginBottom: 2 },
   fareBreakdown: { fontSize: 11, color: c.green, marginTop: 1 },
   fareSourceZone: { fontSize: 11, color: c.green, fontWeight: '600', marginTop: 2 },
-  fareSourceDistance: { fontSize: 11, color: '#2563eb', fontWeight: '600', marginTop: 2 },
-  discountMessage: { fontSize: 12, color: '#085041', fontWeight: '600', marginTop: 4 },
+  fareSourceDistance: { fontSize: 11, color: c.blue, fontWeight: '600', marginTop: 2 },
+  discountMessage: { fontSize: 12, color: c.green, fontWeight: '600', marginTop: 4 },
   fareAmountContainer: { alignItems: 'flex-end' },
   fareOriginal: { fontSize: 13, color: c.textSecondary, textDecorationLine: 'line-through', marginBottom: 2 },
   fareAmount: { fontSize: 18, fontWeight: 'bold', color: c.green },
   paymentContainer: { marginBottom: 12 },
   paymentLabel: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 8 },
   paymentOptions: { flexDirection: 'row', gap: 10 },
-  paymentOption: { flex: 1, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: '#E0E0E0', alignItems: 'center', backgroundColor: '#F5F5F5' },
+  paymentOption: { flex: 1, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: c.border, alignItems: 'center', backgroundColor: c.input },
   paymentActiveCash: { backgroundColor: c.green, borderColor: c.green },
-  paymentActiveMomo: { backgroundColor: '#185FA5', borderColor: '#185FA5' },
-  paymentText: { fontSize: 14, fontWeight: '600', color: '#666' },
+  paymentActiveMomo: { backgroundColor: c.blue, borderColor: c.blue },
+  paymentText: { fontSize: 14, fontWeight: '600', color: c.textSecondary },
   paymentTextActive: { color: '#fff' },
   requestButton: { backgroundColor: c.green, paddingVertical: 16, borderRadius: 14, alignItems: 'center' },
   buttonDisabled: { opacity: 0.6 },
@@ -2951,11 +3087,11 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   fareAcceptNote: { fontSize: 12, color: c.textSecondary, textAlign: 'center' },
   driverCard: { backgroundColor: c.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
   driverCardTitle: { fontSize: 18, fontWeight: 'bold', color: c.text, textAlign: 'center', marginBottom: 8 },
-  etaBadge: { backgroundColor: '#E1F5EE', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 4, alignSelf: 'center', marginBottom: 12 },
-  etaText: { color: '#085041', fontWeight: '600', fontSize: 14 },
+  etaBadge: { backgroundColor: c.greenLight, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 4, alignSelf: 'center', marginBottom: 12 },
+  etaText: { color: c.green, fontWeight: '600', fontSize: 14 },
   driverPhotoSection: { alignItems: 'center', marginBottom: 12, position: 'relative' },
   driverPhoto: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: c.green },
-  driverPhotoPlaceholder: { width: 90, height: 90, borderRadius: 45, backgroundColor: '#E1F5EE', justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: c.green },
+  driverPhotoPlaceholder: { width: 90, height: 90, borderRadius: 45, backgroundColor: c.greenLight, justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: c.green },
   driverRatingBadge: { position: 'absolute', bottom: 0, right: '30%', backgroundColor: '#FFD60A', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 },
   driverRatingText: { fontSize: 12, fontWeight: 'bold', color: '#333' },
   driverName: { fontSize: 20, fontWeight: 'bold', color: c.text, textAlign: 'center', marginBottom: 4 },
@@ -2973,14 +3109,14 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   ratingTopFare: { fontSize: 32, fontWeight: '900', color: c.green, marginBottom: 8 },
   ratingSubtitle: { fontSize: 14, color: c.textSecondary, textAlign: 'center', marginBottom: 16 },
   ratingDriverPhoto: { width: 80, height: 80, borderRadius: 40, borderWidth: 3, borderColor: c.green, marginBottom: 8 },
-  ratingDriverPhotoPlaceholder: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#E1F5EE', justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  ratingDriverPhotoPlaceholder: { width: 80, height: 80, borderRadius: 40, backgroundColor: c.greenLight, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
   ratingDriverName: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 12 },
   ratingFare: { fontSize: 14, color: c.green, fontWeight: '600', marginBottom: 16 },
-  receiptBox: { backgroundColor: '#F0FDF7', borderRadius: 8, padding: 12, marginBottom: 16, width: '100%' },
+  receiptBox: { backgroundColor: c.greenLight, borderRadius: 8, padding: 12, marginBottom: 16, width: '100%' },
   receiptRow: { fontSize: 13, color: c.text, marginBottom: 4 },
   receiptValue: { fontWeight: '600', color: c.text },
-  receiptDiscount: { fontWeight: '600', color: '#e53e3e' },
-  receiptRowTotal: { fontSize: 14, color: '#085041', fontWeight: '700', marginTop: 4, borderTopWidth: 1, borderTopColor: '#C6F6E4', paddingTop: 4 },
+  receiptDiscount: { fontWeight: '600', color: c.red },
+  receiptRowTotal: { fontSize: 14, color: c.green, fontWeight: '700', marginTop: 4, borderTopWidth: 1, borderTopColor: c.greenLight, paddingTop: 4 },
   receiptTotal: { color: c.green },
   starsRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   ratingLabel: { fontSize: 14, color: c.textSecondary, marginBottom: 12, height: 20 },
@@ -3004,7 +3140,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   trackingMarkerWrap: { width: 50, height: 50, justifyContent: 'center', alignItems: 'center' },
   pulseCircle: { position: 'absolute', width: 50, height: 50, borderRadius: 25, backgroundColor: c.green },
   bellBtn: { position: 'absolute', top: 12, right: 12, zIndex: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: c.card, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 3, elevation: 5 },
-  locateMeBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 10, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 6 },
+  locateMeBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 10, width: 44, height: 44, borderRadius: 22, backgroundColor: c.card, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 6 },
   bellBadge: { position: 'absolute', top: 0, right: 0, backgroundColor: c.red, borderRadius: 8, minWidth: 16, height: 16, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
   bellBadgeText: { color: '#fff', fontSize: 9, fontWeight: 'bold' },
   });

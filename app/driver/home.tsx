@@ -19,6 +19,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 
@@ -89,6 +90,8 @@ const customMapStyle = [
 
 export default function DriverHome() {
   const theme = useTheme()
+  const styles = makeStyles(theme)
+  const { height: windowHeight } = useWindowDimensions()
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const mapRef = useRef<MapView>(null)
@@ -1466,7 +1469,7 @@ export default function DriverHome() {
           />
         ) : (
           <View style={{
-            backgroundColor: '#1A1A2E',
+            backgroundColor: theme.green,
             paddingTop: insets.top + 8,
             paddingBottom: 12,
             paddingHorizontal: 16,
@@ -1526,6 +1529,7 @@ export default function DriverHome() {
           mapType="standard"
           zoomEnabled
           scrollEnabled
+          showsMyLocationButton={false}
           initialRegion={{
             latitude: userLat ?? 7.3349,
             longitude: userLng ?? -2.3123,
@@ -1610,15 +1614,15 @@ export default function DriverHome() {
               })
             }}
           >
-            <Feather name="navigation" size={20} color="#185FA5" />
+            <Feather name="navigation" size={20} color={theme.blue} />
           </TouchableOpacity>
         ) : null}
       </View>
 
-      <View style={[styles.bottomSheet, { backgroundColor: theme.card, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View style={[styles.bottomSheet, { backgroundColor: theme.card, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 16), maxHeight: windowHeight * 0.75 }]}>
         {vehicleVerified === false ? (
           <View style={styles.vehicleBanner}>
-            <Feather name="alert-circle" size={20} color="#B45309" />
+            <Feather name="alert-circle" size={20} color={theme.amber} />
             <Text style={styles.vehicleBannerText}>Complete vehicle verification to start receiving rides</Text>
             <TouchableOpacity style={styles.vehicleBannerBtn} onPress={() => router.push('/auth/verify-vehicle' as any)}>
               <Text style={styles.vehicleBannerBtnText}>Verify Now</Text>
@@ -1636,7 +1640,7 @@ export default function DriverHome() {
                   </Text>
                 </View>
                 <TouchableOpacity
-                  style={[styles.fullButton, { backgroundColor: '#d9534f' }]}
+                  style={[styles.fullButton, { backgroundColor: theme.red }]}
                   onPress={leaveQueue}
                 >
                   <Text style={styles.fullButtonText}>Leave Queue</Text>
@@ -1646,7 +1650,7 @@ export default function DriverHome() {
               <TouchableOpacity
                 style={[
                   styles.fullButton,
-                  { backgroundColor: isOnline ? '#d9534f' : theme.green },
+                  { backgroundColor: isOnline ? theme.red : theme.green },
                   vehicleVerified === false && styles.fullButtonDisabled,
                 ]}
                 onPress={() => {
@@ -1673,13 +1677,17 @@ export default function DriverHome() {
             fareText={String(activeRide.fare_ghs ?? '0.00')}
             paymentMethod={activeRide.payment_method}
             onPressChat={() => router.push(('/chat/' + activeRide.id) as any)}
-            onPressCall={riderInfo?.phone ? () => Linking.openURL(`tel:${riderInfo.phone}`) : undefined}
+            onPressCall={
+              riderInfo?.phone && rideStatus !== 'in_progress'
+                ? () => Linking.openURL(`tel:${riderInfo.phone}`)
+                : undefined
+            }
             onPressPrimary={() => (rideStatus === 'in_progress' ? handleArrivedAtDestination() : handleArrivedAtPickup())}
             onPressCancel={rideStatus === 'accepted' ? () => setShowCancelModal(true) : undefined}
             onPressBreakdown={rideStatus === 'in_progress' ? () => setShowBreakdownModal(true) : undefined}
           />
         ) : (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 8, flexGrow: 1 }}>
             {rideStatus === 'accepted' ? (
               <View style={{ padding: 16 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
@@ -1712,10 +1720,10 @@ export default function DriverHome() {
                   <Text style={{ color: 'white', fontSize: 16, fontWeight: '700' }}>I've Arrived at Pickup</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.outlinedButton, { borderColor: '#d9534f', marginTop: 10 }]}
+                  style={[styles.outlinedButton, { borderColor: theme.red, marginTop: 10 }]}
                   onPress={() => setShowCancelModal(true)}
                 >
-                  <Text style={{ color: '#d9534f' }}>Cancel Ride</Text>
+                  <Text style={{ color: theme.red }}>Cancel Ride</Text>
                 </TouchableOpacity>
               </View>
             ) : (
@@ -1754,15 +1762,17 @@ export default function DriverHome() {
                       </View>
                     )}
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.riderActionBtn, { backgroundColor: theme.blueLight }, !riderInfo?.phone && { opacity: 0.5 }]}
-                    onPress={() => riderInfo?.phone && Linking.openURL(`tel:${riderInfo.phone}`)}
-                    disabled={!riderInfo?.phone}
-                    accessibilityRole="button"
-                    accessibilityLabel="Call rider"
-                  >
-                    <Feather name="phone" size={18} color={theme.blue} />
-                  </TouchableOpacity>
+                  {(rideStatus === 'accepted' || rideStatus === 'arrived_pickup' || rideStatus === 'rider_boarding') && (
+                    <TouchableOpacity
+                      style={[styles.riderActionBtn, { backgroundColor: theme.blueLight }, !riderInfo?.phone && { opacity: 0.5 }]}
+                      onPress={() => riderInfo?.phone && Linking.openURL(`tel:${riderInfo.phone}`)}
+                      disabled={!riderInfo?.phone}
+                      accessibilityRole="button"
+                      accessibilityLabel="Call rider"
+                    >
+                      <Feather name="phone" size={18} color={theme.blue} />
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             ) : null}
@@ -1783,16 +1793,16 @@ export default function DriverHome() {
             {(rideStatus === 'arrived_destination' || rideStatus === 'payment_pending') && activeRide?.rider_confirmed_payment ? (
               activeRide?.payment_method === 'go_cash' ? (
                 <View style={{
-                  backgroundColor: '#D1FAE5',
+                  backgroundColor: theme.greenLight,
                   borderRadius: 10,
                   padding: 12,
                   marginBottom: 12,
                   alignItems: 'center',
                 }}>
-                  <Text style={{ color: '#065F46', fontWeight: '700', fontSize: 15 }}>
+                  <Text style={{ color: theme.green, fontWeight: '700', fontSize: 15 }}>
                     ✅ Go Cash Payment Received
                   </Text>
-                  <Text style={{ color: '#065F46', fontSize: 13, marginTop: 4 }}>
+                  <Text style={{ color: theme.green, fontSize: 13, marginTop: 4 }}>
                     GH₵ {activeRide?.fare_ghs} deducted from rider's wallet
                   </Text>
                 </View>
@@ -1827,19 +1837,19 @@ export default function DriverHome() {
 
             {(rideStatus === 'rider_boarding' || rideStatus === 'arrived_pickup') && !activeRide?.rider_confirmed_boarding && (
               <TouchableOpacity
-                style={[styles.outlinedButton, { borderColor: '#d9534f' }]}
+                style={[styles.outlinedButton, { borderColor: theme.red }]}
                 onPress={() => setShowCancelModal(true)}
               >
-                <Text style={{ color: '#d9534f' }}>Cancel Ride</Text>
+                <Text style={{ color: theme.red }}>Cancel Ride</Text>
               </TouchableOpacity>
             )}
 
             {rideStatus === 'in_progress' && (
               <TouchableOpacity
-                style={[styles.outlinedButton, { borderColor: '#d9534f' }]}
+                style={[styles.outlinedButton, { borderColor: theme.red }]}
                 onPress={() => setShowBreakdownModal(true)}
               >
-                <Text style={{ color: '#d9534f' }}>Report Breakdown</Text>
+                <Text style={{ color: theme.red }}>Report Breakdown</Text>
               </TouchableOpacity>
             )}
             </>
@@ -2077,7 +2087,7 @@ export default function DriverHome() {
                 <Text style={{ fontSize: 15, fontWeight: '600', color: theme.textSecondary }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', backgroundColor: '#d9534f' }}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', backgroundColor: theme.red }}
                 onPress={confirmBreakdown}
                 disabled={reportingBreakdown}
               >
@@ -2164,7 +2174,7 @@ export default function DriverHome() {
                 <Text style={{ fontSize: 15, fontWeight: '600', color: theme.textSecondary }}>Keep Ride</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', backgroundColor: '#d9534f' }}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', backgroundColor: theme.red }}
                 onPress={confirmDriverCancel}
                 disabled={cancellingRide}
               >
@@ -2180,7 +2190,7 @@ export default function DriverHome() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (c: ReturnType<typeof useTheme>) => StyleSheet.create({
   container: { flex: 1 },
   headerSafeArea: {},
   headerContent: { paddingHorizontal: 16, paddingBottom: 12 },
@@ -2192,37 +2202,37 @@ const styles = StyleSheet.create({
   pillsRow: { flexDirection: 'row' },
   pill: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, marginRight: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   pillText: { color: '#fff', fontSize: 12 },
-  badge: { position: 'absolute', right: -6, top: -6, backgroundColor: '#d9534f', borderRadius: 8, paddingHorizontal: 5, paddingVertical: 1 },
+  badge: { position: 'absolute', right: -6, top: -6, backgroundColor: c.red, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 1 },
   badgeText: { color: '#fff', fontSize: 10 },
   mapContainer: { flex: 1 },
   map: { flex: 1 },
-  locateMeBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 10, width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 6 },
+  locateMeBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 10, width: 44, height: 44, borderRadius: 22, backgroundColor: c.card, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 6 },
   bottomSheet: {
     paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16, borderTopLeftRadius: 24, borderTopRightRadius: 24,
     elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.1, shadowRadius: 12,
   },
-  fullButton: { width: '100%', paddingVertical: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1D9E75', marginBottom: 12 },
+  fullButton: { width: '100%', paddingVertical: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: c.green, marginBottom: 12 },
   fullButtonDisabled: { opacity: 0.5 },
   fullButtonText: { color: '#fff', fontWeight: '700' },
-  vehicleBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FEF3C7', borderRadius: 12, padding: 12, marginBottom: 14 },
-  vehicleBannerText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#92400E', lineHeight: 17 },
-  vehicleBannerBtn: { backgroundColor: '#B45309', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  vehicleBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.amberLight, borderRadius: 12, padding: 12, marginBottom: 14 },
+  vehicleBannerText: { flex: 1, fontSize: 12, fontWeight: '600', color: c.amber, lineHeight: 17 },
+  vehicleBannerBtn: { backgroundColor: c.amber, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   vehicleBannerBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  queueBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#E6F1FB', borderRadius: 12, padding: 14, marginBottom: 14 },
-  queueBannerText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#185FA5', lineHeight: 18 },
+  queueBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.blueLight, borderRadius: 12, padding: 14, marginBottom: 14 },
+  queueBannerText: { flex: 1, fontSize: 13, fontWeight: '600', color: c.blue, lineHeight: 18 },
   quickActionsRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
   quickAction: { flex: 1, padding: 12, borderRadius: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginHorizontal: 4 },
   quickActionText: { marginLeft: 8, fontWeight: '600' },
-  outlinedButton: { borderWidth: 1, borderColor: '#ddd', paddingVertical: 12, borderRadius: 8, alignItems: 'center' },
+  outlinedButton: { borderWidth: 1, borderColor: c.border, paddingVertical: 12, borderRadius: 8, alignItems: 'center' },
   outlinedText: { fontWeight: '600' },
   rideStatus: { fontWeight: '700' },
-  fareBadge: { backgroundColor: '#1D9E75', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
+  fareBadge: { backgroundColor: c.green, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
   rideRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
   rideText: { marginLeft: 8 },
-  riderInfoRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  riderInfoRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border },
   riderAvatarCircle: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
   riderAvatarText: { fontSize: 15, fontWeight: '700', color: '#fff' },
-  riderInfoName: { flex: 1, fontSize: 15, fontWeight: '600', marginLeft: 10 },
+  riderInfoName: { flex: 1, fontSize: 15, fontWeight: '600', marginLeft: 10, color: c.text },
   riderInfoActions: { flexDirection: 'row', gap: 10 },
   riderActionBtn: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' },
@@ -2235,6 +2245,6 @@ const styles = StyleSheet.create({
   paymentBadge: { alignSelf: 'flex-start', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, marginBottom: 16 },
   paymentBadgeText: { fontSize: 12, fontWeight: '700' },
   modalActions: { flexDirection: 'row', justifyContent: 'space-between' },
-  declineButton: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: '#eee', alignItems: 'center', marginRight: 8 },
+  declineButton: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: c.input, alignItems: 'center', marginRight: 8 },
   acceptButton: { flex: 1, padding: 12, borderRadius: 8, alignItems: 'center' },
 })
