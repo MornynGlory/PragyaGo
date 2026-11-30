@@ -254,7 +254,7 @@ export default function RegisterScreen() {
       if (role === 'driver') {
         const { error: driverError } = await supabase.from('drivers').insert([{
           profile_id: data.user.id,
-          vehicle_number: ghanaCardId.trim(),
+          ghana_card_id: ghanaCardId.trim(),
           plate_number: plateNumber.trim().toUpperCase(),
           pragya_color: pragyaColor,
           is_online: false, rating: 0, total_rides: 0,

@@ -63,11 +63,11 @@ export default function DriverEditProfileScreen() {
 
       const { data: driver } = await supabase
         .from('drivers')
-        .select('vehicle_number, plate_number, pragya_color')
+        .select('ghana_card_id, plate_number, pragya_color')
         .eq('profile_id', user.id)
         .single();
       if (driver) {
-        setGhanaCardId(driver.vehicle_number ?? '');
+        setGhanaCardId(driver.ghana_card_id ?? '');
         setPlateNumber(driver.plate_number ?? '');
         setPragyaColor(driver.pragya_color ?? '');
       }

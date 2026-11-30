@@ -556,15 +556,30 @@ export default function DriverHome() {
     }
   }
 
-  async function fetchUnreadCount() {
-    if (!currentUserIdRef.current) return
-    const { count } = await supabase
-      .from('user_notifications')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', currentUserIdRef.current)
-      .eq('is_read', false)
+  function logPollError(label: string, err: unknown) {
+    const msg = (err && typeof err === 'object' && 'message' in err)
+      ? String((err as any).message)
+      : String(err ?? '')
+    if (/fetch failed|network connection was lost|network request failed|timeout|offline/i.test(msg)) {
+      console.warn(`${label} (network, will retry):`, msg)
+    } else {
+      console.error(label, err)
+    }
+  }
 
-    if (count !== null) setUnreadCount(count)
+  async function fetchUnreadCount() {
+    try {
+      if (!currentUserIdRef.current) return
+      const { count, error } = await supabase
+        .from('user_notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', currentUserIdRef.current)
+        .eq('is_read', false)
+      if (error) { logPollError('fetchUnreadCount', error); return }
+      if (count !== null) setUnreadCount(count)
+    } catch (e) {
+      logPollError('fetchUnreadCount', e)
+    }
   }
 
   function subscribeToNotifications() {
@@ -647,14 +662,17 @@ export default function DriverHome() {
       const { data: sessionData } = await supabase.auth.getSession()
       const user = sessionData?.session?.user
       if (!user) return
-      const { count } = await supabase
+      const { count, error } = await supabase
         .from('ride_messages')
         .select('*', { count: 'exact', head: true })
         .eq('ride_id', rideId)
         .neq('sender_id', user.id)
         .eq('is_read', false)
+      if (error) { logPollError('fetchChatUnreadCount', error); return }
       setChatUnreadCount(count ?? 0)
-    } catch {}
+    } catch (e) {
+      logPollError('fetchChatUnreadCount', e)
+    }
   }
 
   useEffect(() => {

@@ -1,0 +1,139 @@
+-- =====================================================================
+-- PragyaGo privacy phase B (2026-11-27)
+--  * Drivers' table: each driver reads only their OWN record.
+--    Riders get driver info only through safe server functions:
+--      nearby_drivers()        -> anonymous map dots (id, lat, lng)
+--      ride_driver_info()      -> name, photo, phone, vehicle, plate,
+--                                 colour, rating, location — only for
+--                                 the rider's own ride, only during it
+--                                 (and 2 days after, for rating/receipt)
+--      ride_partner_push_token -> the other person's push token, same rule
+--      zone_online_driver_count-> how many drivers are online in my zone
+--  * Rides: riders see their own; drivers see their own, the ride
+--    offered to them, and open requests in THEIR zone (needed to receive
+--    requests). No more reading everyone's ride history.
+-- APP UPDATE REQUIRED at the same time (see prompt). Safe to re-run.
+-- =====================================================================
+
+-- ---------- helpers ----------
+create or replace function public.my_driver_zone()
+returns uuid language sql stable security definer set search_path to 'public' as $$
+  select zone_id from drivers where profile_id = auth.uid() limit 1
+$$;
+revoke all on function public.my_driver_zone() from public, anon;
+grant execute on function public.my_driver_zone() to authenticated, service_role;
+
+-- ---------- drivers: own record only ----------
+drop policy if exists "authenticated can read drivers" on public.drivers;
+-- ("drivers can read own record" stays)
+
+-- ---------- rides ----------
+drop policy if exists "drivers_can_view_rides" on public.rides;
+drop policy if exists "drivers view own and offered rides" on public.rides;
+create policy "drivers view own and offered rides" on public.rides for select
+using (
+  public.my_driver_id() is not null
+  and (
+    driver_id = public.my_driver_id()
+    or dispatched_driver_id = public.my_driver_id()
+    or (status::text = 'requested'
+        and driver_id is null
+        and zone_id = public.my_driver_zone()
+        and exists (select 1 from drivers d
+                    where d.profile_id = auth.uid() and d.is_online = true
+                      and d.verification_status = 'approved'))
+  )
+);
+-- ("riders_can_view_own_rides" stays)
+
+-- ---------- nearby drivers (anonymous dots) ----------
+create or replace function public.nearby_drivers(p_lat numeric, p_lng numeric, p_radius_km numeric default 5)
+returns table (id uuid, lat numeric, lng numeric)
+language sql stable security definer set search_path to 'public' as $$
+  select d.id, d.current_lat::numeric, d.current_lng::numeric
+  from drivers d
+  where d.is_online = true
+    and d.current_lat is not null and d.current_lng is not null
+    and d.verification_status = 'approved'
+    and (d.location_updated_at is null or d.location_updated_at > now() - interval '15 minutes')
+    and 2 * 6371 * asin(sqrt(
+          power(sin(radians((d.current_lat::numeric - p_lat) / 2)), 2) +
+          cos(radians(p_lat)) * cos(radians(d.current_lat::numeric)) *
+          power(sin(radians((d.current_lng::numeric - p_lng) / 2)), 2)
+        )) <= least(coalesce(p_radius_km, 5), 20)
+  limit 50
+$$;
+revoke all on function public.nearby_drivers(numeric, numeric, numeric) from public, anon;
+grant execute on function public.nearby_drivers(numeric, numeric, numeric) to authenticated, service_role;
+
+-- ---------- my ride's driver (rider only) ----------
+create or replace function public.ride_driver_info(p_ride_id uuid)
+returns json language plpgsql stable security definer set search_path to 'public' as $$
+declare v json;
+begin
+  select json_build_object(
+           'driver_id',     d.id,
+           'profile_id',    d.profile_id,
+           'full_name',     p.full_name,
+           'phone',         p.phone,
+           'avatar_url',    coalesce(d.photo_url, p.avatar_url),
+           'vehicle_number',d.vehicle_number,
+           'plate_number',  d.plate_number,
+           'pragya_color',  d.pragya_color,
+           'rating',        d.rating,
+           'total_rides',   d.total_rides,
+           'current_lat',   d.current_lat,
+           'current_lng',   d.current_lng)
+    into v
+  from rides r
+  join drivers d  on d.id = r.driver_id
+  join profiles p on p.id = d.profile_id
+  where r.id = p_ride_id
+    and r.rider_id = auth.uid()
+    and (r.status::text in ('accepted','arrived_pickup','rider_boarding','in_progress',
+                            'arrived_destination','payment_pending')
+         or (r.status::text = 'completed' and coalesce(r.completed_at, r.updated_at) > now() - interval '2 days'));
+  return v;   -- null when not allowed
+end;
+$$;
+revoke all on function public.ride_driver_info(uuid) from public, anon;
+grant execute on function public.ride_driver_info(uuid) to authenticated, service_role;
+
+-- ---------- the other person's push token (rider <-> driver of this ride) ----------
+create or replace function public.ride_partner_push_token(p_ride_id uuid)
+returns text language plpgsql stable security definer set search_path to 'public' as $$
+declare
+  r rides%rowtype;
+  v_me_driver uuid := public.my_driver_id();
+  v_token text;
+begin
+  select * into r from rides where id = p_ride_id;
+  if not found then return null; end if;
+
+  if r.rider_id = auth.uid() then
+    select p.push_token into v_token
+    from drivers d join profiles p on p.id = d.profile_id
+    where d.id = coalesce(r.driver_id, r.dispatched_driver_id);
+  elsif v_me_driver is not null
+        and (r.driver_id = v_me_driver or r.dispatched_driver_id = v_me_driver) then
+    select push_token into v_token from profiles where id = r.rider_id;
+  end if;
+  return v_token;
+end;
+$$;
+revoke all on function public.ride_partner_push_token(uuid) from public, anon;
+grant execute on function public.ride_partner_push_token(uuid) to authenticated, service_role;
+
+-- ---------- online drivers in my zone (drivers only) ----------
+create or replace function public.zone_online_driver_count()
+returns integer language sql stable security definer set search_path to 'public' as $$
+  select count(*)::int from drivers
+  where is_online = true and zone_id = public.my_driver_zone()
+    and public.my_driver_id() is not null
+$$;
+revoke all on function public.zone_online_driver_count() from public, anon;
+grant execute on function public.zone_online_driver_count() to authenticated, service_role;
+
+-- ---------- check ----------
+select policyname, cmd from pg_policies
+where tablename in ('drivers','rides') order by tablename, cmd, policyname;

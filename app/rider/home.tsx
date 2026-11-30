@@ -504,6 +504,17 @@ export default function RiderHomeScreen() {
     return () => clearTimeout(t);
   }, [driverLocation?.latitude, driverLocation?.longitude]);
 
+  const logPollError = (label: string, err: unknown) => {
+    const msg = (err && typeof err === 'object' && 'message' in err)
+      ? String((err as any).message)
+      : String(err ?? '');
+    if (/fetch failed|network connection was lost|network request failed|timeout|offline/i.test(msg)) {
+      console.warn(`${label} (network, will retry):`, msg);
+    } else {
+      console.error(label, err);
+    }
+  };
+
   const fetchNearbyDrivers = async () => {
     try {
       const riderLat = locationRef.current?.latitude ?? null;
@@ -514,7 +525,7 @@ export default function RiderHomeScreen() {
         p_lng: riderLng,
         p_radius_km: 5,
       });
-      if (error) { console.error(error); return; }
+      if (error) { logPollError('nearby_drivers', error); return; }
       const rows = (data ?? []) as Array<{ id: string; lat: number; lng: number }>;
       // Map to the shape the marker component already consumes.
       setNearbyDrivers(rows.map(r => ({
@@ -522,14 +533,14 @@ export default function RiderHomeScreen() {
         current_lat: r.lat,
         current_lng: r.lng,
       })));
-    } catch (error) { console.error(error); }
+    } catch (error) { logPollError('nearby_drivers', error); }
   };
 
   const driverInfoPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const applyRideDriverInfo = (data: any) => {
     // ride_driver_info returns:
-    //   { driver_id, profile_id, full_name, phone, avatar_url, vehicle_number,
+    //   { driver_id, profile_id, full_name, phone, avatar_url,
     //     plate_number, pragya_color, rating, total_rides, current_lat, current_lng }
     setDriverInfo(data);
     const loc = locationRef.current;
@@ -570,10 +581,11 @@ export default function RiderHomeScreen() {
   const pollRideDriverInfo = async (rideId: string) => {
     try {
       const { data, error } = await supabase.rpc('ride_driver_info', { p_ride_id: rideId });
-      if (error || !data) return;
+      if (error) { logPollError('ride_driver_info', error); return; }
+      if (!data) return;
       applyRideDriverInfo(data);
     } catch (e) {
-      console.log('ride_driver_info error:', e);
+      logPollError('ride_driver_info', e);
     }
   };
 
@@ -1136,15 +1148,20 @@ export default function RiderHomeScreen() {
   };
 
   const pollRideStatus = async (rideId: string) => {
-    const { data: ride } = await supabase.from('rides').select('*').eq('id', rideId).single();
-    if (ride && ride.status !== rideStatusRef.current) {
-      console.log('Poll detected ride status change:', ride.status);
-      if (ride.status === 'requested') {
-        await handleDriverCancelled(ride);
-        return;
+    try {
+      const { data: ride, error } = await supabase.from('rides').select('*').eq('id', rideId).single();
+      if (error) { logPollError('pollRideStatus', error); return; }
+      if (ride && ride.status !== rideStatusRef.current) {
+        console.log('Poll detected ride status change:', ride.status);
+        if (ride.status === 'requested') {
+          await handleDriverCancelled(ride);
+          return;
+        }
+        setCurrentRide(ride);
+        setRideStatus(ride.status);
       }
-      setCurrentRide(ride);
-      setRideStatus(ride.status);
+    } catch (e) {
+      logPollError('pollRideStatus', e);
     }
   };
 
@@ -1718,13 +1735,16 @@ export default function RiderHomeScreen() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { count } = await supabase
+      const { count, error } = await supabase
         .from('user_notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', user.id)
         .eq('is_read', false);
+      if (error) { logPollError('fetchUnreadCount', error); return; }
       setUnreadCount(count ?? 0);
-    } catch {}
+    } catch (e) {
+      logPollError('fetchUnreadCount', e);
+    }
   };
 
   const getRideStatusLabel = () => {
@@ -2039,9 +2059,6 @@ export default function RiderHomeScreen() {
                   {driverInfo?.pragya_color ? driverInfo.pragya_color.charAt(0).toUpperCase() + driverInfo.pragya_color.slice(1) : 'Unknown'}
                 </Text>
               </View>
-              {driverInfo?.vehicle_number ? (
-                <Text style={{ fontSize: 13, color: theme.textSecondary }}>#{driverInfo.vehicle_number}</Text>
-              ) : null}
             </View>
           </View>
 
