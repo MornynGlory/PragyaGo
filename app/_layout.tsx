@@ -156,6 +156,9 @@ export default function RootLayout() {
         <Stack.Screen name="support" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[rideId]" options={{ headerShown: false }} />
+        <Stack.Screen name="places/add" options={{ headerShown: false }} />
+        <Stack.Screen name="places/saved" options={{ headerShown: false }} />
+        <Stack.Screen name="places/mine" options={{ headerShown: false }} />
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 

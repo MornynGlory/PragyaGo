@@ -323,6 +323,11 @@
         "created_at",
         "balance_after"
       ],
+      "hidden_recent_places": [
+        "user_id",
+        "lat_r",
+        "lng_r"
+      ],
       "invoices": [
         "id",
         "invoice_number",
@@ -358,6 +363,24 @@
         "requirements",
         "is_active",
         "created_at"
+      ],
+      "landmarks": [
+        "id",
+        "zone_id",
+        "name",
+        "category",
+        "lat",
+        "lng",
+        "reason",
+        "status",
+        "submitted_by",
+        "possible_duplicate_of",
+        "merged_into",
+        "reviewed_by",
+        "reviewed_at",
+        "rejection_reason",
+        "created_at",
+        "updated_at"
       ],
       "otp_verifications": [
         "id",
@@ -564,6 +587,16 @@
         "commission_ghs",
         "driver_earnings_ghs",
         "go_cash_paid_at"
+      ],
+      "saved_places": [
+        "id",
+        "user_id",
+        "label",
+        "name",
+        "lat",
+        "lng",
+        "address",
+        "created_at"
       ],
       "sent_emails": [
         "id",

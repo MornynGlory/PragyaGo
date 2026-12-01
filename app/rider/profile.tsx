@@ -236,6 +236,16 @@ export default function RiderProfileScreen() {
             styles={styles} theme={theme}
           />
           <MenuItem
+            icon="star" iconColor={theme.amber} iconBg={theme.amberLight}
+            label="Saved places" onPress={() => router.push('/places/saved' as any)}
+            styles={styles} theme={theme}
+          />
+          <MenuItem
+            icon="map-pin" iconColor={theme.green} iconBg={theme.greenLight}
+            label="My places" onPress={() => router.push('/places/mine' as any)}
+            styles={styles} theme={theme}
+          />
+          <MenuItem
             icon="bell" iconColor={theme.blue} iconBg={theme.blueLight}
             label="Notifications" onPress={() => router.push('/notifications' as any)}
             styles={styles} theme={theme} last

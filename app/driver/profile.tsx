@@ -229,6 +229,8 @@ export default function DriverSettingsScreen() {
           <MenuItem icon="dollar-sign" label="My Wallet" onPress={() => router.push('/driver-screens/wallet' as any)} styles={styles} theme={theme} />
           <MenuItem icon="bar-chart-2" label="Daily Report" onPress={() => router.push('/driver/earnings' as any)} styles={styles} theme={theme} />
           <MenuItem icon="bell" label="Notifications" onPress={() => router.push('/notifications' as any)} styles={styles} theme={theme} />
+          <MenuItem icon="star" label="Saved places" onPress={() => router.push('/places/saved' as any)} styles={styles} theme={theme} />
+          <MenuItem icon="map-pin" label="My places" onPress={() => router.push('/places/mine' as any)} styles={styles} theme={theme} />
           <MenuItem icon="headphones" label="Support" onPress={() => router.push('/support' as any)} styles={styles} theme={theme} last />
         </View>
 

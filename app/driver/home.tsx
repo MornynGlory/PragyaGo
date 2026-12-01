@@ -37,6 +37,7 @@ import NavBottomBar from '@/components/navigation/NavBottomBar'
 import { useTheme } from '@/lib/theme'
 import { supabase } from '@/lib/supabase'
 import { sendPushNotification } from '@/lib/notifications'
+import { CATEGORY_ICON as PLACE_CATEGORY_ICON, Landmark, fetchLandmarksInView } from '@/lib/places'
 
 const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? ''
 
@@ -111,6 +112,35 @@ export default function DriverHome() {
   const lastSentLocationRef = useRef<{ lat: number; lng: number }>({ lat: 0, lng: 0 })
   const statusChangingRef = useRef(false)
   const notifChannelRef = useRef<any>(null)
+  const landmarksDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [visibleLandmarks, setVisibleLandmarks] = useState<Landmark[]>([])
+
+  const onMapLongPress = (e: any) => {
+    // Only when the driver has no active ride — offline or online-waiting is fine.
+    if (activeRideRef.current) return
+    const coord = e?.nativeEvent?.coordinate
+    if (!coord) return
+    router.push({ pathname: '/places/add', params: { lat: String(coord.latitude), lng: String(coord.longitude) } } as any)
+  }
+
+  const onMapRegionChange = (region: any) => {
+    if (landmarksDebounceRef.current) clearTimeout(landmarksDebounceRef.current)
+    if (!region || region.latitudeDelta == null || region.latitudeDelta > 0.02) {
+      setVisibleLandmarks([])
+      return
+    }
+    const halfLat = region.latitudeDelta / 2
+    const halfLng = region.longitudeDelta / 2
+    landmarksDebounceRef.current = setTimeout(async () => {
+      const items = await fetchLandmarksInView(
+        region.latitude - halfLat,
+        region.latitude + halfLat,
+        region.longitude - halfLng,
+        region.longitude + halfLng,
+      )
+      setVisibleLandmarks(items)
+    }, 350)
+  }
 
   const [driverName, setDriverName] = useState('Driver')
   const [inQueue, setInQueue] = useState(false)
@@ -1533,6 +1563,8 @@ export default function DriverHome() {
           scrollEnabled
           showsMyLocationButton={false}
           mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
+          onLongPress={onMapLongPress}
+          onRegionChangeComplete={onMapRegionChange}
           initialRegion={{
             latitude: userLat ?? 7.3349,
             longitude: userLng ?? -2.3123,
@@ -1540,6 +1572,30 @@ export default function DriverHome() {
             longitudeDelta: 0.01,
           }}
         >
+          {visibleLandmarks.map((lm) => (
+            <Marker
+              key={`lm-${lm.id}`}
+              coordinate={{ latitude: Number(lm.lat), longitude: Number(lm.lng) }}
+              anchor={{ x: 0.5, y: 1 }}
+              title={lm.name}
+              tracksViewChanges={false}
+            >
+              <View style={{
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                backgroundColor: theme.card,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: theme.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                elevation: 3,
+              }}>
+                <Text style={{ fontSize: 13 }}>{PLACE_CATEGORY_ICON[lm.category] ?? '📍'}</Text>
+              </View>
+            </Marker>
+          ))}
           <Marker
             coordinate={{ latitude: userLat ?? 7.3349, longitude: userLng ?? -2.3123 }}
             anchor={{ x: 0.5, y: 0.5 }}

@@ -24,6 +24,7 @@ const TYPE_ICON: Record<string, string> = {
   wallet: '👛',
   withdrawal: '🏦',
   support: '🎧',
+  landmark: '📍',
 };
 
 const TYPE_ROUTE: Record<string, string> = {
@@ -31,6 +32,7 @@ const TYPE_ROUTE: Record<string, string> = {
   wallet: '/rider-screens/gocash',
   withdrawal: '/driver-screens/wallet',
   support: '/support',
+  landmark: '/places/mine',
 };
 
 // Approval routes to one of these depending on the driver's current

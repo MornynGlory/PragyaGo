@@ -107,6 +107,19 @@ function NearbyDriverMarker({ driver, children }: { driver: any; children: React
 }
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BadgeText, ButtonText, MoneyText, PlateText, RouteInput, RouteText } from '@/components/ui/typography';
+import {
+  CATEGORY_ICON as PLACE_CATEGORY_ICON,
+  Landmark,
+  RecentPlace,
+  SavedPlace,
+  fetchLandmarksInView,
+  fetchNearbyLandmarks,
+  fetchRecentPlaces,
+  fetchSavedPlaces,
+  hideRecentPlace,
+  saveSavedPlace,
+  searchLandmarks,
+} from '@/lib/places';
 
 const GOOGLE_API_KEY = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyCVOaCgGucjGUokQilWaK93ZZgT41h821k') ?? '';
 
@@ -343,6 +356,140 @@ export default function RiderHomeScreen() {
 
   // When a ride ends and we return to the empty home, drop back to the idle card.
   useEffect(() => { if (!currentRide) setPanelMode('idle'); }, [currentRide]);
+
+  // ---- Places (saved, recent, popular, landmark search, map pins) ----
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
+  const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
+  const [popularLandmarks, setPopularLandmarks] = useState<Landmark[]>([]);
+  const [landmarkSearchResults, setLandmarkSearchResults] = useState<Landmark[]>([]);
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [saveLabelChoice, setSaveLabelChoice] = useState<'Home' | 'Work' | 'Custom'>('Home');
+  const [saveCustomLabel, setSaveCustomLabel] = useState('');
+  const [savingPlace, setSavingPlace] = useState(false);
+  const [visibleLandmarks, setVisibleLandmarks] = useState<Landmark[]>([]);
+  const landmarksDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [savedPlacesReloadToken, setSavedPlacesReloadToken] = useState(0);
+
+  const reloadPlacesLists = async () => {
+    try {
+      const saved = await fetchSavedPlaces();
+      setSavedPlaces(saved);
+    } catch {}
+    try {
+      const recent = await fetchRecentPlaces(6);
+      setRecentPlaces(recent);
+    } catch {}
+    if (location) {
+      try {
+        const popular = await fetchNearbyLandmarks(location.latitude, location.longitude, 8);
+        setPopularLandmarks(popular);
+      } catch {}
+    }
+  };
+
+  useFocusEffect(
+    React.useCallback(() => {
+      reloadPlacesLists();
+    }, [location?.latitude, location?.longitude, savedPlacesReloadToken]),
+  );
+
+  useEffect(() => {
+    if (panelMode === 'search') reloadPlacesLists();
+  }, [panelMode]);
+
+  const chooseLandmarkAsDestination = (lm: Landmark) => {
+    if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
+    setDestination(lm.name);
+    setDestinationSuggestions([]);
+    setLandmarkSearchResults([]);
+    setSelectedDestCoords({ lat: Number(lm.lat), lng: Number(lm.lng) });
+  };
+
+  const chooseSavedAsDestination = (p: SavedPlace) => {
+    if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
+    setDestination(p.name);
+    setDestinationSuggestions([]);
+    setLandmarkSearchResults([]);
+    setSelectedDestCoords({ lat: Number(p.lat), lng: Number(p.lng) });
+  };
+
+  const chooseRecentAsDestination = (r: RecentPlace) => {
+    if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
+    setDestination(r.name);
+    setDestinationSuggestions([]);
+    setLandmarkSearchResults([]);
+    setSelectedDestCoords({ lat: Number(r.lat), lng: Number(r.lng) });
+  };
+
+  const hideRecent = async (r: RecentPlace) => {
+    await hideRecentPlace(Number(r.lat), Number(r.lng));
+    setRecentPlaces((prev) =>
+      prev.filter((x) => !(Number(x.lat) === Number(r.lat) && Number(x.lng) === Number(r.lng))),
+    );
+  };
+
+  const openSavePlaceModal = () => {
+    if (!destination || !selectedDestCoords) return;
+    setSaveLabelChoice('Home');
+    setSaveCustomLabel('');
+    setShowSaveModal(true);
+  };
+
+  const commitSavePlace = async () => {
+    if (!destination || !selectedDestCoords) return;
+    const label =
+      saveLabelChoice === 'Custom' ? saveCustomLabel.trim() : saveLabelChoice;
+    if (!label) return;
+    setSavingPlace(true);
+    try {
+      const res = await saveSavedPlace({
+        label,
+        name: destination,
+        lat: selectedDestCoords.lat,
+        lng: selectedDestCoords.lng,
+        address: destination,
+      });
+      if (!res.success) {
+        if (res.error === 'saved_places_limit') {
+          Alert.alert('Too many saved places', 'You can save up to 10 places.');
+        } else {
+          Alert.alert('Could not save', res.error ?? 'Please try again.');
+        }
+      } else {
+        setSavedPlacesReloadToken((x) => x + 1);
+        setShowSaveModal(false);
+      }
+    } finally {
+      setSavingPlace(false);
+    }
+  };
+
+  const onMapLongPress = (e: any) => {
+    // Only when the rider has no ride in flight — otherwise the long-press is
+    // likely an accidental gesture while riding.
+    if (currentRide || panelMode !== 'idle') return;
+    const coord = e?.nativeEvent?.coordinate;
+    if (!coord) return;
+    router.push({ pathname: '/places/add', params: { lat: String(coord.latitude), lng: String(coord.longitude) } } as any);
+  };
+
+  const onMapRegionChange = (region: any) => {
+    if (landmarksDebounceRef.current) clearTimeout(landmarksDebounceRef.current);
+    if (!region || region.latitudeDelta == null || region.latitudeDelta > 0.02) {
+      setVisibleLandmarks([]);
+      return;
+    }
+    const halfLat = region.latitudeDelta / 2;
+    const halfLng = region.longitudeDelta / 2;
+    const minLat = region.latitude - halfLat;
+    const maxLat = region.latitude + halfLat;
+    const minLng = region.longitude - halfLng;
+    const maxLng = region.longitude + halfLng;
+    landmarksDebounceRef.current = setTimeout(async () => {
+      const items = await fetchLandmarksInView(minLat, maxLat, minLng, maxLng);
+      setVisibleLandmarks(items);
+    }, 350);
+  };
 
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () => {
@@ -882,10 +1029,13 @@ export default function RiderHomeScreen() {
     clearFareState();
     setFareError(null);
     if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
-    if (text.length < 2) { setDestinationSuggestions([]); return; }
+    if (text.length < 2) { setDestinationSuggestions([]); setLandmarkSearchResults([]); return; }
     destDebounceRef.current = setTimeout(async () => {
       setLoadingDestSuggestions(true);
       try {
+        searchLandmarks(text, location?.latitude, location?.longitude)
+          .then((lms) => setLandmarkSearchResults(lms))
+          .catch(() => setLandmarkSearchResults([]));
         const fareZoneIds = regionZoneIdsRef.current.length > 0 ? regionZoneIdsRef.current : zoneIdRef.current;
         const [zoneSuggestions, placeSuggestions] = await Promise.all([
           getFareSuggestions(fareZoneIds, text),
@@ -1949,6 +2099,8 @@ export default function RiderHomeScreen() {
             showsUserLocation={Platform.OS === 'android'}
             showsMyLocationButton={false}
             mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
+            onLongPress={onMapLongPress}
+            onRegionChangeComplete={onMapRegionChange}
             initialRegion={{ latitude: location.latitude, longitude: location.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
             {userLat != null && userLng != null ? (
               <Marker
@@ -1994,6 +2146,30 @@ export default function RiderHomeScreen() {
                 </View>
               </Marker>
             ) : null}
+            {visibleLandmarks.map((lm) => (
+              <Marker
+                key={`lm-${lm.id}`}
+                coordinate={{ latitude: Number(lm.lat), longitude: Number(lm.lng) }}
+                anchor={{ x: 0.5, y: 1 }}
+                title={lm.name}
+                tracksViewChanges={false}
+              >
+                <View style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  backgroundColor: theme.card,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  elevation: 3,
+                }}>
+                  <Text style={{ fontSize: 13 }}>{PLACE_CATEGORY_ICON[lm.category] ?? '📍'}</Text>
+                </View>
+              </Marker>
+            ))}
             {nearbyDrivers.map((driver) => (
               <NearbyDriverMarker key={driver.id} driver={driver}>
                 <View collapsable={false} style={{
@@ -2580,7 +2756,7 @@ export default function RiderHomeScreen() {
                       autoFocus
                     />
                     {destination.length > 0 ? (
-                      <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); }}>
+                      <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setLandmarkSearchResults([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); }}>
                         <Text style={styles.clearBtnText}>✕</Text>
                       </TouchableOpacity>
                     ) : null}
@@ -2715,6 +2891,160 @@ export default function RiderHomeScreen() {
               {fareError}
             </Text>
           ) : null}
+
+          {/* Matching saved places (shown when typing ≥ 2 chars) */}
+          {destination.length >= 2 ? (() => {
+            const q = destination.trim().toLowerCase();
+            const matches = savedPlaces.filter((p) =>
+              p.label.toLowerCase().includes(q) || p.name.toLowerCase().includes(q),
+            );
+            if (matches.length === 0) return null;
+            return (
+              <View style={{ marginTop: 14 }}>
+                <Text style={styles.placesSectionLabel}>⭐ Your saved places</Text>
+                <View style={styles.placesList}>
+                  {matches.map((p, idx) => (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.placeRow, idx < matches.length - 1 && styles.placeRowBorder]}
+                      onPress={() => chooseSavedAsDestination(p)}
+                    >
+                      <Feather name="star" size={18} color={theme.amber} style={{ marginRight: 10 }} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.placeName} numberOfLines={1}>{p.label}</Text>
+                        <Text style={styles.placeSub} numberOfLines={1}>{p.name}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            );
+          })() : null}
+
+          {/* Landmark search results (shown when typing ≥ 2 chars) */}
+          {destination.length >= 2 && landmarkSearchResults.length > 0 ? (
+            <View style={{ marginTop: 14 }}>
+              <Text style={styles.placesSectionLabel}>📍 PragyaGo places</Text>
+              <View style={styles.placesList}>
+                {landmarkSearchResults.map((lm, idx) => {
+                  const isOwnPending =
+                    lm.status === 'pending' && lm.submitted_by === currentUserId;
+                  return (
+                    <TouchableOpacity
+                      key={lm.id}
+                      style={[styles.placeRow, idx < landmarkSearchResults.length - 1 && styles.placeRowBorder]}
+                      onPress={() => chooseLandmarkAsDestination(lm)}
+                    >
+                      <Text style={styles.placeIcon}>{PLACE_CATEGORY_ICON[lm.category] ?? '📍'}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.placeName} numberOfLines={1}>{lm.name}</Text>
+                        {isOwnPending ? (
+                          <Text style={styles.placePendingTag}>Pending review</Text>
+                        ) : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* Empty query: Saved + Recent + Popular nearby */}
+          {destination.length < 2 ? (
+            <View style={{ marginTop: 10 }}>
+              {savedPlaces.length > 0 ? (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.placesSectionLabel}>⭐ Saved</Text>
+                  <View style={styles.placesList}>
+                    {savedPlaces.map((p, idx) => (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[styles.placeRow, idx < savedPlaces.length - 1 && styles.placeRowBorder]}
+                        onPress={() => chooseSavedAsDestination(p)}
+                      >
+                        <Feather name="star" size={18} color={theme.amber} style={{ marginRight: 10 }} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.placeName} numberOfLines={1}>{p.label}</Text>
+                          <Text style={styles.placeSub} numberOfLines={1}>{p.name}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {recentPlaces.length > 0 ? (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.placesSectionLabel}>🕘 Recent</Text>
+                  <View style={styles.placesList}>
+                    {recentPlaces.map((r, idx) => (
+                      <View
+                        key={`${r.lat}-${r.lng}-${idx}`}
+                        style={[styles.placeRow, idx < recentPlaces.length - 1 && styles.placeRowBorder]}
+                      >
+                        <TouchableOpacity
+                          onPress={() => chooseRecentAsDestination(r)}
+                          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                        >
+                          <Feather name="clock" size={18} color={theme.textSecondary} style={{ marginRight: 10 }} />
+                          <Text style={styles.placeName} numberOfLines={1}>{r.name}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => hideRecent(r)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          style={{ paddingHorizontal: 6 }}
+                          accessibilityLabel="Hide from recent"
+                        >
+                          <Text style={{ fontSize: 16, color: theme.textMuted }}>✕</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {popularLandmarks.length > 0 ? (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.placesSectionLabel}>📍 Popular nearby</Text>
+                  <View style={styles.placesList}>
+                    {popularLandmarks.map((lm, idx) => (
+                      <TouchableOpacity
+                        key={lm.id}
+                        style={[styles.placeRow, idx < popularLandmarks.length - 1 && styles.placeRowBorder]}
+                        onPress={() => chooseLandmarkAsDestination(lm)}
+                      >
+                        <Text style={styles.placeIcon}>{PLACE_CATEGORY_ICON[lm.category] ?? '📍'}</Text>
+                        <Text style={styles.placeName} numberOfLines={1}>{lm.name}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Save star action once a destination is picked */}
+          {destination.length > 0 && selectedDestCoords ? (
+            <TouchableOpacity
+              onPress={openSavePlaceModal}
+              style={{ alignSelf: 'flex-start', marginTop: 10, paddingVertical: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Save this destination"
+            >
+              <Text style={{ color: theme.amber, fontSize: 14, fontWeight: '700' }}>⭐ Save</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {/* Can't find it? Add a place */}
+          <TouchableOpacity
+            onPress={() => router.push('/places/add' as any)}
+            style={{ alignSelf: 'center', marginTop: 20, paddingVertical: 10 }}
+            accessibilityRole="button"
+          >
+            <Text style={{ color: theme.green, fontSize: 14, fontWeight: '600' }}>
+              Can't find it? Add a place
+            </Text>
+          </TouchableOpacity>
           </ScrollView>
         </View>
       ) : null}
@@ -2814,6 +3144,87 @@ export default function RiderHomeScreen() {
           </ScrollView>
         </View>
       ) : null}
+
+      {/* Save Place Modal */}
+      <Modal visible={showSaveModal} transparent animationType="fade">
+        <View style={[styles.modalOverlay, { paddingTop: insets.top, justifyContent: 'center', paddingHorizontal: 24 }]}>
+          <View style={{ backgroundColor: theme.card, borderRadius: 14, padding: 18 }}>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text, marginBottom: 10 }}>
+              Save this place
+            </Text>
+            <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 12 }} numberOfLines={2}>
+              {destination}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+              {(['Home', 'Work', 'Custom'] as const).map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  onPress={() => setSaveLabelChoice(opt)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 20,
+                    backgroundColor: saveLabelChoice === opt ? theme.green : theme.background2,
+                    borderWidth: 1,
+                    borderColor: saveLabelChoice === opt ? theme.green : theme.border,
+                  }}
+                >
+                  <Text style={{ color: saveLabelChoice === opt ? '#fff' : theme.text, fontWeight: '600' }}>
+                    {opt}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {saveLabelChoice === 'Custom' ? (
+              <TextInput
+                style={{
+                  backgroundColor: theme.input,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  color: theme.text,
+                  fontSize: 15,
+                  marginBottom: 12,
+                }}
+                value={saveCustomLabel}
+                onChangeText={(t) => setSaveCustomLabel(t.slice(0, 20))}
+                placeholder="Label (max 20 chars)"
+                placeholderTextColor={theme.placeholder}
+                maxLength={20}
+                autoFocus
+              />
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+              <TouchableOpacity
+                onPress={() => setShowSaveModal(false)}
+                style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, backgroundColor: theme.background2 }}
+              >
+                <Text style={{ color: theme.text, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={commitSavePlace}
+                disabled={savingPlace || (saveLabelChoice === 'Custom' && saveCustomLabel.trim().length === 0)}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: theme.green,
+                  opacity:
+                    savingPlace || (saveLabelChoice === 'Custom' && saveCustomLabel.trim().length === 0)
+                      ? 0.5
+                      : 1,
+                }}
+              >
+                {savingPlace ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>Save</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Cancellation Reason Modal */}
       <Modal visible={showCancelReasonModal} transparent animationType="slide">
@@ -3230,6 +3641,14 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   suggestionTextZone: { fontSize: 14, color: c.text, fontWeight: '600', flex: 1, marginRight: 8 },
   suggestionFare: { fontSize: 13, color: c.green, fontWeight: '700' },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: c.textSecondary, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, backgroundColor: c.input, textTransform: 'uppercase', letterSpacing: 0.5 },
+  placesSectionLabel: { fontSize: 11, fontWeight: '700', color: c.textSecondary, paddingVertical: 6, textTransform: 'uppercase', letterSpacing: 0.5 },
+  placesList: { backgroundColor: c.card, borderRadius: 12, borderWidth: 0.5, borderColor: c.border, overflow: 'hidden' },
+  placeRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12 },
+  placeRowBorder: { borderBottomWidth: 0.5, borderBottomColor: c.border },
+  placeIcon: { fontSize: 18, marginRight: 10 },
+  placeName: { fontSize: 14, color: c.text, fontWeight: '500' },
+  placeSub: { fontSize: 12, color: c.textSecondary, marginTop: 2 },
+  placePendingTag: { fontSize: 11, color: c.amber, fontWeight: '600', marginTop: 2 },
   suggestionsLoader: { alignSelf: 'center', marginBottom: 6 },
   tricycleMarker: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.green, borderWidth: 3, borderColor: 'white', justifyContent: 'center', alignItems: 'center', elevation: 6, shadowColor: c.green, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.4, shadowRadius: 8 },
   tricycleEmoji: { fontSize: 20 },
