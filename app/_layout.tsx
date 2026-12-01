@@ -1,6 +1,15 @@
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  Inter_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/inter'
 import { Feather } from '@expo/vector-icons'
 import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Modal, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native'
@@ -10,6 +19,8 @@ import { version as currentVersion } from '../package.json'
 import { registerForPushNotifications } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
 import { useTheme } from '@/lib/theme'
+
+SplashScreen.preventAutoHideAsync().catch(() => {})
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.mornynglory.pragyago'
 
@@ -46,6 +57,26 @@ export default function RootLayout() {
   const router = useRouter()
   const notificationListener = useRef<Notifications.EventSubscription | null>(null)
   const responseListener = useRef<Notifications.EventSubscription | null>(null)
+
+  // Inter is the bundled font for layout-critical text (money, plates, OTPs,
+  // primary buttons, route rows, turn cards, badges). Everything else keeps
+  // the phone's system font. Splash stays up until these weights are ready so
+  // layout-sensitive screens don't flash a reflow on first paint.
+  const [fontsLoaded, fontsError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+  })
+
+  // Don't let a font fetch failure keep the splash on screen forever — if
+  // Inter can't load we fall back to the system font and keep shipping UI.
+  const fontsReady = fontsLoaded || !!fontsError
+
+  useEffect(() => {
+    if (fontsReady) SplashScreen.hideAsync().catch(() => {})
+  }, [fontsReady])
 
   const [showForceUpdate, setShowForceUpdate] = useState(false)
   const [showSoftUpdate, setShowSoftUpdate] = useState(false)
@@ -108,6 +139,8 @@ export default function RootLayout() {
       responseListener.current?.remove()
     }
   }, [])
+
+  if (!fontsReady) return null
 
   return (
     <SafeAreaProvider>

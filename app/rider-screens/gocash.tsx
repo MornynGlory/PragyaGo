@@ -18,6 +18,7 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { MoneyText } from '@/components/ui/typography'
 import { PaystackProvider, usePaystack } from 'react-native-paystack-webview'
 
 const PAYSTACK_PUBLIC_KEY = process.env.EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY ?? ''
@@ -244,7 +245,7 @@ export default function GoCashScreen() {
         <View style={styles.walletCard}>
           <Feather name="dollar-sign" size={28} color="rgba(255,255,255,0.8)" style={{ marginBottom: 8 }} />
           <Text style={styles.walletLabel}>Go Cash Balance</Text>
-          <Text style={styles.walletBalance}>GH₵ {balance.toFixed(2)}</Text>
+          <MoneyText value={balance} style={styles.walletBalance} />
           <Text style={styles.walletSub}>Available for rides</Text>
         </View>
 
@@ -336,9 +337,10 @@ export default function GoCashScreen() {
                       {new Date(txn.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </Text>
                   </View>
-                  <Text style={[styles.txnAmount, { color }]}>
-                    {txn.type === 'payment' ? '-' : '+'}GH₵ {Math.abs(txn.amount).toFixed(2)}
-                  </Text>
+                  <MoneyText
+                    value={`${txn.type === 'payment' ? '-' : '+'}${Math.abs(txn.amount).toFixed(2)}`}
+                    style={[styles.txnAmount, { color }]}
+                  />
                 </View>
               )
             })

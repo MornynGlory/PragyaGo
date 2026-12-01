@@ -38,9 +38,53 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import MapView, { AnimatedRegion, Marker, MarkerAnimated, Polyline } from 'react-native-maps';
+import MapView, { AnimatedRegion, Marker, MarkerAnimated, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 const TRICYCLE_ICON = require('@/assets/images/icon.png');
+
+// Height of one row in the pickup → stops → destination column so the
+// matching dots in RouteColumn line up with each input.
+const ROUTE_ROW_HEIGHT = 52;
+
+function RouteColumn({
+  rows,
+  rowHeight,
+  startColor,
+  endColor,
+  dotColor,
+  lineColor,
+  lastIsBlue = true,
+}: {
+  rows: number;
+  rowHeight: number; // minimum row height — slots grow to match neighbouring content
+  startColor: string;
+  endColor: string;
+  dotColor: string;
+  lineColor: string;
+  lastIsBlue?: boolean;
+}) {
+  const safeRows = Math.max(2, rows);
+  return (
+    <View style={{ width: 18, alignItems: 'center' }}>
+      {Array.from({ length: safeRows }).map((_, i) => {
+        const isFirst = i === 0;
+        const isLast = i === safeRows - 1;
+        const color = isFirst ? startColor : (isLast && lastIsBlue ? endColor : dotColor);
+        return (
+          <View key={i} style={{ minHeight: rowHeight, flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}>
+            {!isFirst ? (
+              <View style={{ position: 'absolute', top: 0, bottom: '50%', width: 2, backgroundColor: lineColor }} />
+            ) : null}
+            {!isLast ? (
+              <View style={{ position: 'absolute', top: '50%', bottom: 0, width: 2, backgroundColor: lineColor }} />
+            ) : null}
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
 
 function NearbyDriverMarker({ driver, children }: { driver: any; children: React.ReactNode }) {
   const [tracks, setTracks] = useState(true);
@@ -62,6 +106,7 @@ function NearbyDriverMarker({ driver, children }: { driver: any; children: React
   );
 }
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BadgeText, ButtonText, MoneyText, PlateText, RouteInput, RouteText } from '@/components/ui/typography';
 
 const GOOGLE_API_KEY = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyCVOaCgGucjGUokQilWaK93ZZgT41h821k') ?? '';
 
@@ -166,6 +211,7 @@ export default function RiderHomeScreen() {
   const [destination, setDestination] = useState('');
   const [stops, setStops] = useState<string[]>([]);
   const [newStop, setNewStop] = useState('');
+  const [showStopInput, setShowStopInput] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'go_cash'>('cash');
   const [nearbyDrivers, setNearbyDrivers] = useState<any[]>([]);
   const [fareEstimate, setFareEstimate] = useState<number | null>(null);
@@ -1889,7 +1935,7 @@ export default function RiderHomeScreen() {
               zIndex: 100,
             }}
           >
-            <Text style={{ color: 'white', fontSize: 11, fontWeight: '900' }}>SOS</Text>
+            <ButtonText style={{ color: '#fff', fontSize: 11 }}>SOS</ButtonText>
           </TouchableOpacity>
         ) : null}
 
@@ -1899,9 +1945,10 @@ export default function RiderHomeScreen() {
             <Text style={styles.loadingText}>Getting your location...</Text>
           </View>
         ) : (
-          <MapView ref={mapRef} style={styles.map} customMapStyle={customMapStyle} mapType="standard" zoomEnabled={true} scrollEnabled={true}
+          <MapView ref={mapRef} style={styles.map} provider={PROVIDER_GOOGLE} customMapStyle={customMapStyle} mapType="standard" zoomEnabled={true} scrollEnabled={true}
             showsUserLocation={Platform.OS === 'android'}
             showsMyLocationButton={false}
+            mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
             initialRegion={{ latitude: location.latitude, longitude: location.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
             {userLat != null && userLng != null ? (
               <Marker
@@ -2066,9 +2113,9 @@ export default function RiderHomeScreen() {
           </View>
 
           <View style={{ marginTop: 14, alignItems: 'center' }}>
-            <Text style={{ fontSize: 28, fontWeight: '900', color: theme.text, letterSpacing: 1 }}>
+            <PlateText style={{ fontSize: 28, color: theme.text, letterSpacing: 1 }}>
               {driverInfo?.plate_number || 'N/A'}
-            </Text>
+            </PlateText>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
               <View style={styles.pragyaColorBadge}>
                 <View style={[styles.pragyaColorBadgeDot, { backgroundColor: PRAGYA_COLOR_MAP[driverInfo?.pragya_color] || theme.textMuted }]} />
@@ -2208,7 +2255,7 @@ export default function RiderHomeScreen() {
               {boardingLoading ? (
                 <ActivityIndicator color="white" />
               ) : (
-                <Text style={styles.boardingButtonText}>I'm Boarding</Text>
+                <ButtonText style={styles.boardingButtonText}>I'm Boarding</ButtonText>
               )}
             </TouchableOpacity>
           )}
@@ -2277,11 +2324,11 @@ export default function RiderHomeScreen() {
         ) : (
           <View style={styles.paymentPanel}>
             <Text style={styles.paymentPanelLabel}>Amount Due</Text>
-            <Text style={styles.paymentPanelFare}>GH₵ {displayFare}</Text>
+            <MoneyText value={String(displayFare)} style={styles.paymentPanelFare} />
             <Text style={styles.paymentPanelMethod}>Cash</Text>
             {!riderConfirmedPayment ? (
               <TouchableOpacity style={styles.paymentPanelButton} onPress={() => confirmPayment(currentRide, displayFare)}>
-                <Text style={styles.paymentPanelButtonText}>I've Paid</Text>
+                <ButtonText style={styles.paymentPanelButtonText}>I've Paid</ButtonText>
               </TouchableOpacity>
             ) : (
               <Text style={styles.boardingWaitingText}>Payment confirmed! Waiting for driver to verify...</Text>
@@ -2359,7 +2406,7 @@ export default function RiderHomeScreen() {
             borderTopRightRadius: 24,
             paddingHorizontal: 20,
             paddingTop: 16,
-            paddingBottom: Math.max(insets.bottom, 16) + 8,
+            paddingBottom: 16,
             elevation: 8,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: -2 },
@@ -2387,9 +2434,15 @@ export default function RiderHomeScreen() {
               Where to?
             </Text>
           </TouchableOpacity>
-          <Text style={[styles.driversCount, { marginTop: 10, marginBottom: 0 }]}>
-            {nearbyDrivers.length > 0 ? `🛺 ${nearbyDrivers.length} Pragya driver${nearbyDrivers.length > 1 ? 's' : ''} nearby` : '😔 No drivers nearby right now'}
-          </Text>
+          {nearbyDrivers.length > 0 ? (
+            <Text style={[styles.driversCount, { marginTop: 10, marginBottom: 0 }]}>
+              🛺 {nearbyDrivers.length} Pragya driver{nearbyDrivers.length > 1 ? 's' : ''} nearby
+            </Text>
+          ) : (
+            <Text style={{ marginTop: 10, fontSize: 13, color: theme.textSecondary }}>
+              No Pragyas nearby right now. Try again in a moment.
+            </Text>
+          )}
         </View>
       ) : null}
 
@@ -2398,8 +2451,7 @@ export default function RiderHomeScreen() {
           style={{
             flex: 1,
             backgroundColor: theme.card,
-            paddingTop: insets.top + 8,
-            paddingBottom: Math.max(insets.bottom, 12),
+            paddingTop: 8,
             elevation: 8,
             position: 'absolute',
             top: 0,
@@ -2430,99 +2482,172 @@ export default function RiderHomeScreen() {
               flexGrow: 1,
             }}
           >
-          {/* Pickup location */}
-          <View style={styles.pickupInputContainer}>
-            {editingPickup ? (
-              <View style={styles.inputWrapper}>
-                <TextInput
-                  style={[styles.inputWithClear, styles.pickupTextInput]}
-                  placeholder="Search pickup location..."
-                  value={pickupLocation}
-                  onChangeText={handlePickupChange}
-                  autoFocus
-                  placeholderTextColor={theme.placeholder}
-                />
-                <TouchableOpacity style={styles.clearBtn} onPress={resetPickupToGPS}>
-                  <Text style={styles.clearBtnText}>✕</Text>
-                </TouchableOpacity>
+          {/* Route column: dots on the left aligned with each input on the right */}
+          <View style={{ flexDirection: 'row' }}>
+            <RouteColumn
+              rows={1 /* pickup */ + stops.length + (showStopInput && stops.length < 3 ? 1 : 0) + 1 /* destination */}
+              lastIsBlue
+              rowHeight={ROUTE_ROW_HEIGHT}
+              dotColor={theme.textSecondary}
+              startColor={theme.green}
+              endColor={theme.blue}
+              lineColor={theme.border}
+            />
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              {/* Pickup */}
+              <View style={{ minHeight: ROUTE_ROW_HEIGHT, justifyContent: 'center' }}>
+                <View style={styles.pickupInputContainer}>
+                  {editingPickup ? (
+                    <View style={styles.inputWrapper}>
+                      <RouteInput
+                        style={[styles.inputWithClear, styles.pickupTextInput]}
+                        placeholder="Search pickup location..."
+                        value={pickupLocation}
+                        onChangeText={handlePickupChange}
+                        autoFocus
+                        placeholderTextColor={theme.placeholder}
+                      />
+                      <TouchableOpacity style={styles.clearBtn} onPress={resetPickupToGPS}>
+                        <Text style={styles.clearBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity style={styles.pickupDisplay} onPress={() => {
+                      if (pickupLocation === 'My Current Location') setPickupLocation('');
+                      setEditingPickup(true);
+                    }}>
+                      <RouteText style={[styles.pickupDisplayText, pickupLat ? styles.pickupDisplayTextCustom : styles.pickupDisplayTextDefault]} numberOfLines={1}>
+                        {pickupLat ? pickupLocation : 'My Current Location'}
+                      </RouteText>
+                      {pickupLat ? (
+                        <TouchableOpacity onPress={resetPickupToGPS} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                          <Text style={styles.clearBtnText}>✕</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
-            ) : (
-              <TouchableOpacity style={styles.pickupDisplay} onPress={() => {
-                if (pickupLocation === 'My Current Location') setPickupLocation('');
-                setEditingPickup(true);
-              }}>
-                <Text style={[styles.pickupDisplayText, pickupLat ? styles.pickupDisplayTextCustom : styles.pickupDisplayTextDefault]} numberOfLines={1}>
-                  {pickupLat ? pickupLocation : '📍 My Current Location'}
-                </Text>
-                {pickupLat ? (
-                  <TouchableOpacity onPress={resetPickupToGPS} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                    <Text style={styles.clearBtnText}>✕</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </TouchableOpacity>
-            )}
-            {loadingPickupSuggestions ? <ActivityIndicator size="small" color={theme.green} style={styles.suggestionsLoader} /> : null}
-            {pickupSuggestions.length > 0 ? (
-              <View style={styles.suggestionsCard}>
-                {pickupSuggestions.map((item, index) => (
+
+              {/* Existing stops */}
+              {stops.map((stop, index) => (
+                <View key={`stop-${index}`} style={{ minHeight: ROUTE_ROW_HEIGHT, flexDirection: 'row', alignItems: 'center' }}>
+                  <RouteText style={{ flex: 1, fontSize: 14, color: theme.text }} numberOfLines={1}>{stop}</RouteText>
                   <TouchableOpacity
-                    key={item.id ?? index}
-                    style={[styles.suggestionItem, index < pickupSuggestions.length - 1 && styles.suggestionItemBorder]}
-                    onPress={async () => {
-                      if (pickupDebounceRef.current) clearTimeout(pickupDebounceRef.current);
-                      setPickupLocation(item.label);
-                      setPickupSuggestions([]);
-                      setEditingPickup(false);
-                      if (item.placeId) {
-                        const coords = await fetchPlaceDetails(item.placeId);
-                        if (coords) {
-                          setPickupLat(coords.lat);
-                          setPickupLng(coords.lng);
-                        }
-                      }
-                    }}
+                    onPress={() => removeStop(index)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove stop"
                   >
-                    <Text style={styles.suggestionText} numberOfLines={2}>📍 {item.label}</Text>
+                    <Text style={{ fontSize: 16, color: theme.textSecondary, paddingHorizontal: 6 }}>✕</Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-            ) : null}
-          </View>
-          {/* Route connector */}
-          <View style={styles.routeConnector}>
-            <View style={styles.connectorContent}>
-              <View style={styles.connectorDotGreen} />
-              <View style={styles.connectorLine} />
-              <View style={styles.connectorDotBlue} />
-            </View>
-          </View>
-          <Text style={styles.inputLabel}>Final Destination</Text>
-          <View style={styles.destInputContainer}>
-            <View style={styles.inputWrapper}>
-              <TextInput style={styles.inputWithClear} placeholder="Enter final destination" value={destination} onChangeText={handleDestinationChange} placeholderTextColor={theme.placeholder} />
-              {destination.length > 0 ? (
-                <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); }}>
-                  <Text style={styles.clearBtnText}>✕</Text>
-                </TouchableOpacity>
+                </View>
+              ))}
+
+              {/* New stop input (revealed by the "+ Add stop" link) */}
+              {showStopInput && stops.length < 3 ? (
+                <View style={{ minHeight: ROUTE_ROW_HEIGHT, flexDirection: 'row', alignItems: 'center' }}>
+                  <RouteInput
+                    style={[styles.inputWithClear, { flex: 1, paddingVertical: 10 }]}
+                    placeholder="Add a stop"
+                    value={newStop}
+                    onChangeText={handleStopChange}
+                    placeholderTextColor={theme.placeholder}
+                    autoFocus
+                  />
+                  <TouchableOpacity
+                    onPress={() => { setNewStop(''); setStopSuggestions([]); setShowStopInput(false); }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel adding stop"
+                    style={{ paddingLeft: 10 }}
+                  >
+                    <Text style={{ fontSize: 16, color: theme.textSecondary }}>✕</Text>
+                  </TouchableOpacity>
+                </View>
               ) : null}
+
+              {/* Destination */}
+              <View style={{ minHeight: ROUTE_ROW_HEIGHT, justifyContent: 'center' }}>
+                <View style={styles.destInputContainer}>
+                  <View style={styles.inputWrapper}>
+                    <RouteInput
+                      style={styles.inputWithClear}
+                      placeholder="Where to?"
+                      value={destination}
+                      onChangeText={handleDestinationChange}
+                      placeholderTextColor={theme.placeholder}
+                      autoFocus
+                    />
+                    {destination.length > 0 ? (
+                      <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); }}>
+                        <Text style={styles.clearBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
             </View>
-            {loadingDestSuggestions ? <ActivityIndicator size="small" color="#2563eb" style={styles.suggestionsLoader} /> : null}
-            {destinationSuggestions.length > 0 ? (
-              <>
-                {/* Backdrop — tapping anywhere below the dropdown dismisses it instead of
-                    hitting whatever button/input happens to be buried underneath. Sized well
-                    past this container's own (small) height since RN doesn't clip absolutely
-                    positioned views to their parent's bounds. */}
+          </View>
+
+          {/* Pickup suggestions */}
+          {loadingPickupSuggestions ? <ActivityIndicator size="small" color={theme.green} style={styles.suggestionsLoader} /> : null}
+          {pickupSuggestions.length > 0 ? (
+            <View style={[styles.suggestionsCard, { position: 'relative', top: 0, marginTop: 6 }]}>
+              {pickupSuggestions.map((item, index) => (
                 <TouchableOpacity
-                  style={{
-                    position: 'absolute',
-                    top: 0, left: 0, right: 0, bottom: -600,
-                    zIndex: 99,
+                  key={item.id ?? index}
+                  style={[styles.suggestionItem, index < pickupSuggestions.length - 1 && styles.suggestionItemBorder]}
+                  onPress={async () => {
+                    if (pickupDebounceRef.current) clearTimeout(pickupDebounceRef.current);
+                    setPickupLocation(item.label);
+                    setPickupSuggestions([]);
+                    setEditingPickup(false);
+                    if (item.placeId) {
+                      const coords = await fetchPlaceDetails(item.placeId);
+                      if (coords) {
+                        setPickupLat(coords.lat);
+                        setPickupLng(coords.lng);
+                      }
+                    }
                   }}
-                  onPress={() => setDestinationSuggestions([])}
-                  activeOpacity={1}
-                />
-                <View style={styles.suggestionsCard}>
+                >
+                  <Text style={styles.suggestionText} numberOfLines={2}>📍 {item.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
+
+          {/* Stop suggestions */}
+          {showStopInput && stops.length < 3 ? (
+            <>
+              {loadingStopSuggestions ? <ActivityIndicator size="small" color={theme.blue} style={styles.suggestionsLoader} /> : null}
+              {stopSuggestions.length > 0 ? (
+                <View style={[styles.suggestionsCard, { position: 'relative', top: 0, marginTop: 6 }]}>
+                  {stopSuggestions.map((item, index) => (
+                    <TouchableOpacity
+                      key={item.id ?? index}
+                      style={[styles.suggestionItem, index < stopSuggestions.length - 1 && styles.suggestionItemBorder]}
+                      onPress={() => {
+                        // Commit the chosen stop and close the inline input so the "+ Add stop" link returns.
+                        setStops([...stops, item.label]);
+                        setNewStop('');
+                        setStopSuggestions([]);
+                        setShowStopInput(false);
+                      }}
+                    >
+                      <Text style={styles.suggestionText} numberOfLines={2}>📌 {item.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Destination suggestions */}
+          {loadingDestSuggestions ? <ActivityIndicator size="small" color={theme.blue} style={styles.suggestionsLoader} /> : null}
+          {destinationSuggestions.length > 0 ? (
+            <View style={[styles.suggestionsCard, { position: 'relative', top: 0, marginTop: 6 }]}>
               {destinationSuggestions.map((item, index) => {
                 const prev = index > 0 ? destinationSuggestions[index - 1] : null;
                 const showFaresHeader = item.source === 'zone' && prev?.source !== 'zone';
@@ -2538,7 +2663,6 @@ export default function RiderHomeScreen() {
                         index < destinationSuggestions.length - 1 && styles.suggestionItemBorder,
                       ]}
                       onPress={async () => {
-                        // Cancel pending debounce so typing suggestions don't reopen the dropdown
                         if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
                         setDestination(item.label);
                         setDestinationSuggestions([]);
@@ -2550,7 +2674,6 @@ export default function RiderHomeScreen() {
                         }
                         if (coords) {
                           setSelectedDestCoords(coords);
-                          // useEffect watching selectedDestCoords will retrigger calculateFareAuto with the exact coords
                         } else {
                           clearFareState();
                           setFareError('Choose your destination from the suggestions');
@@ -2569,48 +2692,21 @@ export default function RiderHomeScreen() {
                   </React.Fragment>
                 );
               })}
-                </View>
-              </>
-            ) : null}
-          </View>
-          {stops.length > 0 ? (
-            <View style={styles.stopsContainer}>
-              <Text style={styles.stopsTitle}>{`Stops (${stops.length}/3)`}</Text>
-              {stops.map((stop, index) => (
-                <View key={index} style={styles.stopRow}>
-                  <Text style={styles.stopNumber}>{index + 1}</Text>
-                  <Text style={styles.stopText}>{stop}</Text>
-                  <TouchableOpacity onPress={() => removeStop(index)}>
-                    <Text style={styles.removeStop}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
             </View>
           ) : null}
-          {stops.length < 3 ? (
-            <View>
-              <View style={styles.addStopRow}>
-                <TextInput style={styles.stopInput} placeholder="Add a stop (optional)" value={newStop} onChangeText={handleStopChange} placeholderTextColor={theme.placeholder} />
-                <TouchableOpacity style={styles.addStopButton} onPress={addStop}>
-                  <Text style={styles.addStopButtonText}>+ Add</Text>
-                </TouchableOpacity>
-              </View>
-              {loadingStopSuggestions ? <ActivityIndicator size="small" color="#2563eb" style={styles.suggestionsLoader} /> : null}
-              {stopSuggestions.length > 0 ? (
-                <View style={styles.suggestionsCard}>
-                  {stopSuggestions.map((item, index) => (
-                    <TouchableOpacity
-                      key={item.id ?? index}
-                      style={[styles.suggestionItem, index < stopSuggestions.length - 1 && styles.suggestionItemBorder]}
-                      onPress={() => { setNewStop(item.label); setStopSuggestions([]); }}
-                    >
-                      <Text style={styles.suggestionText} numberOfLines={2}>📌 {item.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              ) : null}
-            </View>
+
+          {/* + Add stop link (hidden while the inline input is open or we're at the cap) */}
+          {stops.length < 3 && !showStopInput ? (
+            <TouchableOpacity
+              onPress={() => setShowStopInput(true)}
+              style={{ alignSelf: 'flex-start', paddingVertical: 10, marginTop: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel="Add a stop to the route"
+            >
+              <Text style={{ color: theme.green, fontSize: 14, fontWeight: '600' }}>+ Add stop</Text>
+            </TouchableOpacity>
           ) : null}
+
           {calculatingFare ? (
             <ActivityIndicator color={theme.green} style={{ marginVertical: 12 }} />
           ) : null}
@@ -2630,7 +2726,7 @@ export default function RiderHomeScreen() {
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             paddingTop: 12,
-            paddingBottom: Math.max(insets.bottom, 12) + 8,
+            paddingBottom: 12,
             elevation: 10,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: -2 },
@@ -2689,7 +2785,7 @@ export default function RiderHomeScreen() {
             {fareEstimate ? (
               <View style={styles.fareBadgeWrapper}>
                 <View style={styles.fareBadge}>
-                  <Text style={styles.fareBadgeAmount}>GH₵ {Math.ceil(fareEstimate)}</Text>
+                  <MoneyText value={String(Math.ceil(fareEstimate))} style={styles.fareBadgeAmount} />
                   <Text style={styles.fareBadgeLabel}>Estimated Fare</Text>
                 </View>
                 {distanceEstimated ? (
@@ -2713,7 +2809,7 @@ export default function RiderHomeScreen() {
             </View>
 
             <TouchableOpacity style={[styles.requestButton, requesting && styles.buttonDisabled]} onPress={requestRide} disabled={requesting}>
-              {requesting ? <ActivityIndicator color="#fff" /> : <Text style={styles.requestButtonText}>🛺 Request Pragya</Text>}
+              {requesting ? <ActivityIndicator color="#fff" /> : <ButtonText style={styles.requestButtonText}>🛺 Request Pragya</ButtonText>}
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -2781,19 +2877,19 @@ export default function RiderHomeScreen() {
             <View style={styles.fareCompare}>
               <View style={styles.fareCompareItem}>
                 <Text style={styles.fareCompareLabel}>Estimated</Text>
-                <Text style={styles.fareCompareOld}>GH₵ {currentRide?.fare_ghs}</Text>
+                <MoneyText value={String(currentRide?.fare_ghs ?? '0.00')} style={styles.fareCompareOld} />
               </View>
               <Text style={styles.fareArrow}>→</Text>
               <View style={styles.fareCompareItem}>
                 <Text style={styles.fareCompareLabel}>Final</Text>
-                <Text style={styles.fareCompareNew}>GH₵ {finalFare}</Text>
+                <MoneyText value={String(finalFare)} style={styles.fareCompareNew} />
               </View>
             </View>
             {currentRide?.actual_distance_km ? (
               <Text style={styles.fareDistance}>{`Actual distance: ${currentRide.actual_distance_km} km`}</Text>
             ) : null}
             <TouchableOpacity style={styles.acceptFareButton} onPress={acceptNewFare}>
-              <Text style={styles.acceptFareButtonText}>Accept & Pay GH₵ {finalFare}</Text>
+              <ButtonText style={styles.acceptFareButtonText}>Accept & Pay GH₵ {finalFare}</ButtonText>
             </TouchableOpacity>
             <Text style={styles.fareAcceptNote}>By accepting, you agree to pay the updated fare.</Text>
           </View>
@@ -2848,7 +2944,7 @@ export default function RiderHomeScreen() {
 
               <View style={{ alignItems: 'center' }}>
                 <Text style={styles.receiptFareLabel}>Fare</Text>
-                <Text style={styles.receiptFareAmount}>GH₵ {completedRide?.final_fare_ghs || completedRide?.fare_ghs}</Text>
+                <MoneyText value={String(completedRide?.final_fare_ghs || completedRide?.fare_ghs || '0.00')} style={styles.receiptFareAmount} />
                 <Text style={styles.receiptThanks}>Thank you for riding with PragyaGo! 🛺</Text>
               </View>
 
@@ -2878,7 +2974,7 @@ export default function RiderHomeScreen() {
         <View style={[styles.modalOverlay, { paddingTop: insets.top }]}>
           <View style={[styles.ratingCard, { paddingBottom: insets.bottom + 16 }]}>
             <Text style={styles.ratingTitle}>Ride Complete!</Text>
-            <Text style={styles.ratingTopFare}>GH₵ {completedRide?.final_fare_ghs || completedRide?.fare_ghs}</Text>
+            <MoneyText value={String(completedRide?.final_fare_ghs || completedRide?.fare_ghs || '0.00')} style={styles.ratingTopFare} />
             <Text style={styles.ratingSubtitle}>How was your experience?</Text>
             {driverInfo?.avatar_url ? (
               <Image source={{ uri: driverInfo.avatar_url }} style={styles.ratingDriverPhoto} />
@@ -2890,12 +2986,12 @@ export default function RiderHomeScreen() {
             <Text style={styles.ratingDriverName}>{driverInfo?.full_name || 'Your Driver'}</Text>
             {completedRide?.discount_amount > 0 ? (
               <View style={styles.receiptBox}>
-                <Text style={styles.receiptRow}>Original fare: <Text style={styles.receiptValue}>GH₵ {completedRide.final_fare_ghs || completedRide.fare_ghs}</Text></Text>
-                <Text style={styles.receiptRow}>Discount: <Text style={styles.receiptDiscount}>-GH₵ {completedRide.discount_amount}</Text></Text>
-                <Text style={styles.receiptRowTotal}>You paid: <Text style={styles.receiptTotal}>GH₵ {completedRide.discounted_fare ?? (completedRide.fare_ghs - completedRide.discount_amount)}</Text></Text>
+                <Text style={styles.receiptRow}>Original fare: <MoneyText value={String(completedRide.final_fare_ghs || completedRide.fare_ghs || '0.00')} style={styles.receiptValue} /></Text>
+                <Text style={styles.receiptRow}>Discount: <MoneyText value={`-${completedRide.discount_amount}`} style={styles.receiptDiscount} /></Text>
+                <Text style={styles.receiptRowTotal}>You paid: <MoneyText value={String(completedRide.discounted_fare ?? (completedRide.fare_ghs - completedRide.discount_amount))} style={styles.receiptTotal} /></Text>
               </View>
             ) : (
-              <Text style={styles.ratingFare}>Fare paid: GH₵ {completedRide?.final_fare_ghs || completedRide?.fare_ghs}</Text>
+              <Text style={styles.ratingFare}>Fare paid: <MoneyText value={String(completedRide?.final_fare_ghs || completedRide?.fare_ghs || '0.00')} style={styles.ratingFare} /></Text>
             )}
             <View style={styles.starsRow}>
               {[1, 2, 3, 4, 5].map((star) => (
@@ -2917,7 +3013,7 @@ export default function RiderHomeScreen() {
               numberOfLines={3}
             />
             <TouchableOpacity style={[styles.submitRatingButton, (selectedRating === 0 || submittingRating) && styles.buttonDisabled]} onPress={submitRating} disabled={selectedRating === 0 || submittingRating}>
-              {submittingRating ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitRatingText}>Submit Rating</Text>}
+              {submittingRating ? <ActivityIndicator color="#fff" /> : <ButtonText style={styles.submitRatingText}>Submit Rating</ButtonText>}
             </TouchableOpacity>
             <TouchableOpacity style={styles.skipRatingButton} onPress={() => { setShowRatingModal(false); setSelectedRating(0); setRatingComment(''); setCompletedRide(null); setDriverInfo(null); }}>
               <Text style={styles.skipRatingText}>Skip</Text>

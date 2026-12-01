@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MoneyText } from '@/components/ui/typography';
 
 type DateMode = 'today' | 'yesterday' | 'week' | 'custom';
 
@@ -213,17 +214,17 @@ export default function DriverDailyReportsScreen() {
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.green }]}>
               <Feather name="dollar-sign" size={18} color={theme.green} />
-              <Text style={[styles.summaryValue, { color: theme.green }]}>GH₵ {totalGross.toFixed(2)}</Text>
+              <MoneyText value={totalGross} style={[styles.summaryValue, { color: theme.green }]} />
               <Text style={styles.summaryLabel}>Gross Fare</Text>
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.red }]}>
               <Feather name="percent" size={18} color={theme.red} />
-              <Text style={[styles.summaryValue, { color: theme.red }]}>GH₵ {totalCommission.toFixed(2)}</Text>
+              <MoneyText value={totalCommission} style={[styles.summaryValue, { color: theme.red }]} />
               <Text style={styles.summaryLabel}>Commission</Text>
             </View>
             <View style={[styles.summaryCard, { borderTopColor: theme.blue }]}>
               <Feather name="trending-up" size={18} color={theme.blue} />
-              <Text style={[styles.summaryValue, { color: theme.blue }]}>GH₵ {totalNet.toFixed(2)}</Text>
+              <MoneyText value={totalNet} style={[styles.summaryValue, { color: theme.blue }]} />
               <Text style={styles.summaryLabel}>Net (Yours)</Text>
             </View>
           </View>
@@ -255,9 +256,9 @@ export default function DriverDailyReportsScreen() {
                     </Text>
                     {isCompleted ? (
                       <View style={styles.rideFareRow}>
-                        <Text style={styles.rideFareText}>Fare: GH₵ {fare.toFixed(2)}</Text>
-                        <Text style={[styles.rideFareText, { color: theme.red }]}>Commission: -GH₵ {commission.toFixed(2)}</Text>
-                        <Text style={[styles.rideFareText, { color: theme.green }]}>Net: GH₵ {net.toFixed(2)}</Text>
+                        <Text style={styles.rideFareText}>Fare: <MoneyText value={fare} /></Text>
+                        <Text style={[styles.rideFareText, { color: theme.red }]}>Commission: -<MoneyText value={commission} style={{ color: theme.red }} /></Text>
+                        <Text style={[styles.rideFareText, { color: theme.green }]}>Net: <MoneyText value={net} style={{ color: theme.green }} /></Text>
                       </View>
                     ) : null}
                   </View>
@@ -280,9 +281,10 @@ export default function DriverDailyReportsScreen() {
                     <Text style={styles.txnType}>{txn.description || txnLabel(txn.type)}</Text>
                     <Text style={styles.txnTime}>{formatTime(txn.created_at)}</Text>
                   </View>
-                  <Text style={[styles.txnAmount, { color: txnColor(txn.type) }]}>
-                    {txnSign(txn.type)}GH₵ {(txn.amount || 0).toFixed(2)}
-                  </Text>
+                  <MoneyText
+                    value={`${txnSign(txn.type)}${(txn.amount || 0).toFixed(2)}`}
+                    style={[styles.txnAmount, { color: txnColor(txn.type) }]}
+                  />
                 </View>
               ))
             )}

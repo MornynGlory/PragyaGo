@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ButtonText, CodeTextInput } from '@/components/ui/typography';
 
 function maskPhone(phone: string): string {
   if (phone.length < 6) return phone;
@@ -221,7 +222,7 @@ export default function VerifyPhoneScreen() {
 
         {!sending && (
           <>
-            <TextInput
+            <CodeTextInput
               style={styles.codeInput}
               value={enteredCode}
               onChangeText={v => {
@@ -249,7 +250,7 @@ export default function VerifyPhoneScreen() {
             >
               {verifying
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.verifyButtonText}>Verify</Text>}
+                : <ButtonText style={styles.verifyButtonText}>Verify</ButtonText>}
             </Pressable>
 
             {!sendFailed && (

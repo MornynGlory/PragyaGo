@@ -28,7 +28,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as Location from 'expo-location'
-import MapView, { Marker, Polyline } from 'react-native-maps'
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps'
+import { BadgeText, ButtonText, MoneyText, PlateText } from '@/components/ui/typography'
 import MapViewDirections from 'react-native-maps-directions'
 import { Feather } from '@expo/vector-icons'
 import TurnCard from '@/components/navigation/TurnCard'
@@ -1488,7 +1489,7 @@ export default function DriverHome() {
             <View style={styles.row}>
               <Text style={[styles.driverName, { color: '#fff' }]}>{driverName}</Text>
               <View style={{ alignItems: 'flex-end', marginLeft: 'auto' }}>
-                <Text style={[styles.earnings, { color: '#fff' }]}>GH₵ {earnings.toFixed(2)}</Text>
+                <MoneyText value={earnings} style={[styles.earnings, { color: '#fff' }]} />
                 <Text style={[styles.earningsLabel, { color: '#e6fff7' }]}>Today's Earnings</Text>
               </View>
             </View>
@@ -1504,7 +1505,7 @@ export default function DriverHome() {
                 </View>
                 <View style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
                   <Feather name="dollar-sign" size={12} color="#fff" />
-                  <Text style={styles.pillText}>GH₵ {commissionOwed.toFixed(2)}</Text>
+                  <MoneyText value={commissionOwed} style={styles.pillText} />
                 </View>
               </View>
 
@@ -1525,11 +1526,13 @@ export default function DriverHome() {
         <MapView
           ref={mapRef}
           style={styles.map}
+          provider={PROVIDER_GOOGLE}
           customMapStyle={customMapStyle}
           mapType="standard"
           zoomEnabled
           scrollEnabled
           showsMyLocationButton={false}
+          mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
           initialRegion={{
             latitude: userLat ?? 7.3349,
             longitude: userLng ?? -2.3123,
@@ -1643,7 +1646,7 @@ export default function DriverHome() {
                   style={[styles.fullButton, { backgroundColor: theme.red }]}
                   onPress={leaveQueue}
                 >
-                  <Text style={styles.fullButtonText}>Leave Queue</Text>
+                  <ButtonText style={styles.fullButtonText}>Leave Queue</ButtonText>
                 </TouchableOpacity>
               </>
             ) : (
@@ -1657,7 +1660,7 @@ export default function DriverHome() {
                   toggleOnline()
                 }}
               >
-                <Text style={styles.fullButtonText}>{isOnline ? 'Go Offline' : 'Go Online'}</Text>
+                <ButtonText style={styles.fullButtonText}>{isOnline ? 'Go Offline' : 'Go Online'}</ButtonText>
               </TouchableOpacity>
             )}
           </View>
@@ -1730,7 +1733,7 @@ export default function DriverHome() {
             <>
             <View style={styles.rowBetween}>
               <Text style={[styles.rideStatus, { color: theme.text }]}>{getStatusLabel()}</Text>
-              <View style={styles.fareBadge}><Text style={{ color: '#fff' }}>GH₵ {activeRide.fare ?? '0.00'}</Text></View>
+              <View style={styles.fareBadge}><MoneyText value={String(activeRide.fare ?? '0.00')} style={{ color: '#fff' }} /></View>
             </View>
 
             {riderInfo && ['accepted', 'rider_boarding', 'in_progress', 'arrived_destination', 'payment_pending'].includes(rideStatus) ? (
@@ -1825,7 +1828,7 @@ export default function DriverHome() {
                   onPress={actionButton.action}
                   disabled={actionButton.disabled}
                 >
-                  <Text style={styles.fullButtonText}>{actionButton.label}</Text>
+                  <ButtonText style={styles.fullButtonText}>{actionButton.label}</ButtonText>
                 </TouchableOpacity>
                 {actionButton.disabled && actionButton.disabledText ? (
                   <Text style={{ fontSize: 12, color: theme.textSecondary, textAlign: 'center', marginTop: -6, marginBottom: 12 }}>
@@ -1904,11 +1907,11 @@ export default function DriverHome() {
             </View>
 
             <View style={styles.modalActions}>
-              <Pressable style={styles.declineButton} onPress={declineRide}><Text style={{ color: theme.text, fontWeight: '600' }}>Decline</Text></Pressable>
+              <Pressable style={styles.declineButton} onPress={declineRide}><ButtonText style={{ color: theme.text }}>Decline</ButtonText></Pressable>
               <Pressable style={[styles.acceptButton, { backgroundColor: theme.green }]} onPress={() => {
                 console.log('[ACCEPT BUTTON] Tapped!')
                 acceptRide()
-              }}><Text style={{ color: '#fff' }}>Accept</Text></Pressable>
+              }}><ButtonText style={{ color: '#fff' }}>Accept</ButtonText></Pressable>
             </View>
           </View>
         </View>

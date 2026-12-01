@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { PaystackProvider, usePaystack } from 'react-native-paystack-webview';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MoneyText } from '@/components/ui/typography';
 
 const PAYSTACK_PUBLIC_KEY = process.env.EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY ?? '';
 const PROVIDERS: MoMoProvider[] = ['mtn', 'tel', 'atl'];
@@ -368,7 +369,7 @@ export default function DriverWalletScreen() {
         >
           <View style={styles.balanceCard}>
             <Text style={styles.balanceLabel}>Wallet Balance</Text>
-            <Text style={styles.balanceAmount}>GH₵ {walletBalance.toFixed(2)}</Text>
+            <MoneyText value={walletBalance} style={styles.balanceAmount} />
             {isLocked && commissionOwed > 0 && (
               <View style={styles.lockedBadge}>
                 <Text style={styles.lockedText}>🔒 App locked — pay commission to unlock</Text>
@@ -379,7 +380,7 @@ export default function DriverWalletScreen() {
           {commissionOwed > 0 && (
             <View style={styles.commissionCard}>
               <Text style={styles.commissionLabel}>Commission Owed</Text>
-              <Text style={styles.commissionAmount}>GH₵ {commissionOwed.toFixed(2)}</Text>
+              <MoneyText value={commissionOwed} style={styles.commissionAmount} />
               <Text style={styles.commissionNote}>Top up your wallet to auto-settle commission and unlock your account.</Text>
             </View>
           )}
@@ -460,7 +461,7 @@ export default function DriverWalletScreen() {
         >
           <View style={[styles.balanceCard, { backgroundColor: theme.blue }]}>
             <Text style={styles.balanceLabel}>Go Cash Earnings</Text>
-            <Text style={styles.balanceAmount}>GH₵ {goCashEarnings.toFixed(2)}</Text>
+            <MoneyText value={goCashEarnings} style={styles.balanceAmount} />
             {goCashLocked && (
               <View style={styles.lockedBadge}>
                 <Text style={styles.lockedText}>🔒 Go Cash locked — settle commission first</Text>
@@ -553,9 +554,10 @@ export default function DriverWalletScreen() {
                   <Text style={styles.txnDescription}>{txn.description || txn.type}</Text>
                   <Text style={styles.txnDate}>{formatDate(txn.created_at)}</Text>
                 </View>
-                <Text style={[styles.txnAmount, { color: txnColor(txn.type) }]}>
-                  {txn.type === 'topup' || txn.type === 'refund' || txn.type === 'earning' ? '+' : '-'}GH₵ {(txn.amount || 0).toFixed(2)}
-                </Text>
+                <MoneyText
+                  value={`${txn.type === 'topup' || txn.type === 'refund' || txn.type === 'earning' ? '+' : '-'}${(txn.amount || 0).toFixed(2)}`}
+                  style={[styles.txnAmount, { color: txnColor(txn.type) }]}
+                />
               </View>
             ))
           )}

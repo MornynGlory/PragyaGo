@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { MoneyText } from '@/components/ui/typography'
 
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr)
@@ -69,7 +70,7 @@ export default function RiderHistoryScreen() {
 
         {/* Right */}
         <View style={styles.rideRight}>
-          <Text style={styles.rideFare}>GH₵ {Number(fare).toFixed(2)}</Text>
+          <MoneyText value={Number(fare)} style={styles.rideFare} />
           {isCompleted && (
             <View style={[styles.statusBadge, styles.statusBadgeGreen]}>
               <Text style={[styles.statusText, { color: theme.green }]}>Completed</Text>

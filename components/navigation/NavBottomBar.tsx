@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { View, Text, TouchableOpacity, Pressable } from 'react-native'
 import { Feather } from '@expo/vector-icons'
+import { ButtonText, MoneyText, TurnCardText } from '@/components/ui/typography'
 
 type ThemeColors = {
   card: string
@@ -76,10 +77,10 @@ export default function NavBottomBar({
     }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: theme.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1}>
+          <TurnCardText style={{ color: theme.text, fontSize: 16 }} numberOfLines={1}>
             {summary || label}
-          </Text>
-          <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>{label}</Text>
+          </TurnCardText>
+          <TurnCardText style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>{label}</TurnCardText>
         </View>
         <Pressable
           onPress={() => setExpanded(e => !e)}
@@ -151,7 +152,7 @@ export default function NavBottomBar({
             marginLeft: 4,
           }}
         >
-          <Text style={{ color: 'white', fontSize: 15, fontWeight: '700' }}>Arrived</Text>
+          <ButtonText style={{ color: '#fff', fontSize: 15 }}>Arrived</ButtonText>
         </TouchableOpacity>
       </View>
 
@@ -177,7 +178,7 @@ export default function NavBottomBar({
             alignItems: 'center',
             marginBottom: 12,
           }}>
-            <Text style={{ fontSize: 20, fontWeight: '900', color: theme.green }}>GH₵ {fareText}</Text>
+            <MoneyText value={fareText} showCurrency style={{ fontSize: 20, color: theme.green }} />
             <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
               {paymentMethod === 'cash' ? '💵 Cash' : '📱 Go Cash'}
             </Text>
