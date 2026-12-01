@@ -1,11 +1,24 @@
-// Dynamic Expo config — spreads app.json and injects the iOS Google Maps API
-// key from EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY so the key isn't hard-coded in
-// source. The Android key stays in app.json for now.
+// Dynamic Expo config — spreads app.json and wires up the react-native-maps
+// config plugin so iOS gets its Google Maps API key via the plugin (the
+// legacy expo.ios.config.googleMapsApiKey route pulls in react-native-maps'
+// `react-native-google-maps` podspec, which upstream no longer ships).
+// Android keeps its key in app.json's android.config.googleMaps.apiKey.
 const base = require('./app.json');
 
 module.exports = ({ config }) => {
   const expoBase = base.expo || {};
   const iosKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY;
+
+  // Merge react-native-maps into existing plugins without duplicating it;
+  // leave every other plugin exactly as app.json declares it.
+  const basePlugins = Array.isArray(expoBase.plugins) ? [...expoBase.plugins] : [];
+  const rnMapsIdx = basePlugins.findIndex((p) => {
+    if (typeof p === 'string') return p === 'react-native-maps';
+    return Array.isArray(p) && p[0] === 'react-native-maps';
+  });
+  const rnMapsEntry = ['react-native-maps', iosKey ? { iosGoogleMapsApiKey: iosKey } : {}];
+  if (rnMapsIdx >= 0) basePlugins[rnMapsIdx] = rnMapsEntry;
+  else basePlugins.push(rnMapsEntry);
 
   return {
     ...config,
@@ -14,10 +27,7 @@ module.exports = ({ config }) => {
       ...(expoBase.ios || {}),
       // Pin the Apple Developer team so `expo prebuild` keeps paid signing on CI.
       appleTeamId: 'H5VK5T6R3F',
-      config: {
-        ...((expoBase.ios && expoBase.ios.config) || {}),
-        ...(iosKey ? { googleMapsApiKey: iosKey } : {}),
-      },
     },
+    plugins: basePlugins,
   };
 };
