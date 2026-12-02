@@ -482,6 +482,7 @@ export default function DriverHome() {
     try {
       const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
       const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
+      if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude) || (coords.latitude === 0 && coords.longitude === 0)) return
       setUserLat(coords.latitude)
       setUserLng(coords.longitude)
       mapRef.current?.animateToRegion({ ...coords, latitudeDelta: 0.01, longitudeDelta: 0.01 })
@@ -778,7 +779,7 @@ export default function DriverHome() {
           if (timeSinceLast > 2000) {
             const movedEnough = !lastPos ||
               calculateDistance(latitude, longitude, lastPos.lat, lastPos.lng) > 10
-            if (movedEnough) {
+            if (movedEnough && Number.isFinite(latitude) && Number.isFinite(longitude) && !(latitude === 0 && longitude === 0)) {
               lastCameraUpdateRef.current = now
               lastCameraPositionRef.current = { lat: latitude, lng: longitude }
               mapRef.current?.animateCamera({
@@ -1562,6 +1563,7 @@ export default function DriverHome() {
           zoomEnabled
           scrollEnabled
           showsMyLocationButton={false}
+          toolbarEnabled={false}
           mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
           onLongPress={onMapLongPress}
           onRegionChangeComplete={onMapRegionChange}
@@ -1643,7 +1645,7 @@ export default function DriverHome() {
               strokeWidth={4}
               strokeColor={theme.green}
             />
-          ) : activeRide && userLat != null && userLng != null ? (
+          ) : activeRide && userLat != null && userLng != null && Number.isFinite(targetLat) && Number.isFinite(targetLng) && !(targetLat === 0 && targetLng === 0) ? (
             <MapViewDirections
               origin={{
                 latitude: userLat,
@@ -1657,6 +1659,32 @@ export default function DriverHome() {
               strokeWidth={4}
               strokeColor={theme.green}
               onReady={(result) => {
+                // Only fit to the ride's own route (pickup/driver → target),
+                // skip anything invalid and cap the zoom-out so short rides
+                // don't flatten to a continent view.
+                const coords = Array.isArray(result?.coordinates) ? result.coordinates : []
+                const valid = coords.filter((c: any) =>
+                  c &&
+                  Number.isFinite(c.latitude) &&
+                  Number.isFinite(c.longitude) &&
+                  !(c.latitude === 0 && c.longitude === 0)
+                )
+                if (valid.length < 2) return
+                // edgePadding sized for the active-ride bottom sheet + TurnCard.
+                mapRef.current?.fitToCoordinates(valid, {
+                  edgePadding: { top: 160, right: 60, bottom: 320, left: 60 },
+                  animated: true,
+                })
+                // Cap the zoom-out: for very short trips keep ~5 km max span.
+                const distanceKm = Number(result?.distance) || 0
+                if (distanceKm < 5) {
+                  setTimeout(() => {
+                    mapRef.current?.animateCamera({
+                      center: { latitude: userLat, longitude: userLng },
+                      zoom: 15,
+                    }, { duration: 400 })
+                  }, 350)
+                }
               }}
             />
           ) : null}
@@ -1665,6 +1693,7 @@ export default function DriverHome() {
           <TouchableOpacity
             style={styles.locateMeBtn}
             onPress={() => {
+              if (!Number.isFinite(userLat) || !Number.isFinite(userLng) || (userLat === 0 && userLng === 0)) return
               mapRef.current?.animateToRegion({
                 latitude: userLat,
                 longitude: userLng,

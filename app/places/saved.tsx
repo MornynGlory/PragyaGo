@@ -12,6 +12,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '@/lib/nav';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -239,7 +240,7 @@ export default function SavedPlacesScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/')} style={styles.headerBtn}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Saved places</Text>

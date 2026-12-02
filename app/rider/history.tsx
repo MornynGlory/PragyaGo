@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { useTheme } from '@/lib/theme'
 import { Feather } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
+import { goBackOr } from '@/lib/nav'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -102,7 +103,7 @@ export default function RiderHistoryScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/rider/home')} style={styles.headerBtn}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Ride History</Text>

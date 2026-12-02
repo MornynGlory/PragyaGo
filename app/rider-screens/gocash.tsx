@@ -3,6 +3,7 @@ import { MoMoProvider, PROVIDER_COLORS, PROVIDER_LABELS } from '@/lib/paystack'
 import { useTheme } from '@/lib/theme'
 import { Feather } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
+import { goBackOr } from '@/lib/nav'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -206,7 +207,7 @@ export default function GoCashScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+          <TouchableOpacity onPress={() => goBackOr(router, '/rider/home')} style={styles.headerBtn}>
             <Feather name="arrow-left" size={22} color={theme.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Go Cash Wallet</Text>
@@ -228,7 +229,7 @@ export default function GoCashScreen() {
       >
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn} activeOpacity={0.7}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/rider/home')} style={styles.headerBtn} activeOpacity={0.7}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Go Cash Wallet</Text>

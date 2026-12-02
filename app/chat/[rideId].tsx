@@ -2,6 +2,7 @@ import { useTheme } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { goBackOr } from '@/lib/nav';
 import { getPartnerToken, sendPushNotification } from '@/lib/notifications';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -311,7 +312,7 @@ export default function ChatScreen() {
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBackOr(router, '/')}
           style={styles.headerBack}
           accessibilityRole="button"
           accessibilityLabel="Back"

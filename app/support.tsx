@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '@/lib/nav';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -105,7 +106,7 @@ export default function SupportScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/')} style={styles.backBtn}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Help & Support</Text>

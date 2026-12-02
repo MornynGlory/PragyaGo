@@ -25,6 +25,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Linking,
   Modal,
   Platform,
@@ -34,10 +35,15 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  UIManager,
   useWindowDimensions,
   Vibration,
   View,
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import MapView, { AnimatedRegion, Marker, MarkerAnimated, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 const TRICYCLE_ICON = require('@/assets/images/icon.png');
@@ -343,13 +349,23 @@ export default function RiderHomeScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const { height: windowHeight } = useWindowDimensions();
   const [panelMode, setPanelMode] = useState<'idle' | 'search' | 'confirm'>('idle');
+  // Measured height of whichever top banner is currently showing — so the SOS
+  // button can sit clear of it on notched iPhones and tall Android devices.
+  const [topBannerHeight, setTopBannerHeight] = useState(0);
+  useEffect(() => { if (!currentRide) setTopBannerHeight(0); }, [currentRide]);
 
-  // Progressive sheet: once a destination resolves to a fare, jump to confirm;
-  // clearing the destination falls back to search/idle.
+  // Progressive sheet: as soon as a destination resolves to coords we slide
+  // the confirm sheet up — the fare quote can still be in flight (we show a
+  // skeleton). Clearing the destination drops back to search.
   useEffect(() => {
-    if (fareEstimate && selectedDestCoords) {
-      setPanelMode('confirm');
+    const cfg = LayoutAnimation.create(260, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity);
+    if (selectedDestCoords) {
+      if (panelMode !== 'confirm') {
+        LayoutAnimation.configureNext(cfg);
+        setPanelMode('confirm');
+      }
     } else if (panelMode === 'confirm') {
+      LayoutAnimation.configureNext(cfg);
       setPanelMode('search');
     }
   }, [fareEstimate, selectedDestCoords]);
@@ -1199,9 +1215,17 @@ export default function RiderHomeScreen() {
   useEffect(() => {
     if (selectedDestCoords) {
       calculateFareAuto();
+      // Draw the route preview immediately so it feels like one flow — the
+      // polyline and fit run in the background while the fare quote resolves.
+      const originLat = pickupLat ?? location?.latitude;
+      const originLng = pickupLng ?? location?.longitude;
+      if (originLat != null && originLng != null) {
+        fetchRoute(originLat, originLng, selectedDestCoords.lat, selectedDestCoords.lng);
+      }
     } else {
       clearFareState();
       setFareError(null);
+      setRoutePoints([]);
     }
   }, [stops, selectedDestCoords, pickupLat, pickupLng]);
 
@@ -2000,7 +2024,9 @@ export default function RiderHomeScreen() {
         </TouchableOpacity>
 
         {currentRide && eta && ['accepted', 'rider_boarding', 'in_progress'].includes(rideStatus) ? (
-          <View style={{
+          <View
+            onLayout={(e) => setTopBannerHeight(e.nativeEvent.layout.height)}
+            style={{
             position: 'absolute',
             top: insets.top + 60,
             left: 16,
@@ -2042,7 +2068,9 @@ export default function RiderHomeScreen() {
         ) : null}
 
         {currentRide && ['arrived_destination', 'payment_pending'].includes(rideStatus) ? (
-          <View style={{
+          <View
+            onLayout={(e) => setTopBannerHeight(e.nativeEvent.layout.height)}
+            style={{
             position: 'absolute',
             top: 64,
             left: 16,
@@ -2071,7 +2099,9 @@ export default function RiderHomeScreen() {
             accessibilityLabel="Emergency SOS"
             style={{
               position: 'absolute',
-              top: insets.top + 12,
+              // Sit under the status bar + whichever ride banner is showing
+              // (ETA card or "arrived" card) so the SOS never overlaps text.
+              top: insets.top + 12 + (topBannerHeight > 0 ? topBannerHeight + 56 : 0),
               left: 16,
               width: 52, height: 52,
               borderRadius: 26,
@@ -2098,6 +2128,7 @@ export default function RiderHomeScreen() {
           <MapView ref={mapRef} style={styles.map} provider={PROVIDER_GOOGLE} customMapStyle={customMapStyle} mapType="standard" zoomEnabled={true} scrollEnabled={true}
             showsUserLocation={Platform.OS === 'android'}
             showsMyLocationButton={false}
+            toolbarEnabled={false}
             mapPadding={{ top: 0, right: 0, bottom: 96, left: 0 }}
             onLongPress={onMapLongPress}
             onRegionChangeComplete={onMapRegionChange}
@@ -3124,6 +3155,13 @@ export default function RiderHomeScreen() {
                   </Text>
                 ) : null}
               </View>
+            ) : calculatingFare ? (
+              <View style={styles.fareBadgeWrapper}>
+                <View style={[styles.fareBadge, { opacity: 0.5 }]}>
+                  <View style={styles.fareSkeletonBar} />
+                  <Text style={styles.fareBadgeLabel}>Estimating fare…</Text>
+                </View>
+              </View>
             ) : null}
 
             <View style={styles.paymentContainer}>
@@ -3649,6 +3687,7 @@ function makeStyles(c: ReturnType<typeof useTheme>) {
   placeName: { fontSize: 14, color: c.text, fontWeight: '500' },
   placeSub: { fontSize: 12, color: c.textSecondary, marginTop: 2 },
   placePendingTag: { fontSize: 11, color: c.amber, fontWeight: '600', marginTop: 2 },
+  fareSkeletonBar: { width: 120, height: 28, borderRadius: 6, backgroundColor: c.background2, marginBottom: 6 },
   suggestionsLoader: { alignSelf: 'center', marginBottom: 6 },
   tricycleMarker: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.green, borderWidth: 3, borderColor: 'white', justifyContent: 'center', alignItems: 'center', elevation: 6, shadowColor: c.green, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.4, shadowRadius: 8 },
   tricycleEmoji: { fontSize: 20 },

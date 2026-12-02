@@ -42,3 +42,7 @@ app-example
 /ios
 /android
 .env
+
+# Firebase / FCM config — holds the Android app's API key, kept per-machine.
+google-services.json
+GoogleService-Info.plist

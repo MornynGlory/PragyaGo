@@ -2,6 +2,7 @@ import { useTheme } from '@/lib/theme';
 import { CATEGORY_ICON, Landmark, categoryLabel, fetchMyLandmarks } from '@/lib/places';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '@/lib/nav';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -71,7 +72,7 @@ export default function MyPlacesScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/')} style={styles.headerBtn}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>My places</Text>

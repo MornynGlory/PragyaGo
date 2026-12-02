@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '@/lib/nav';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -155,7 +156,7 @@ export default function DriverDailyReportsScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+        <TouchableOpacity onPress={() => goBackOr(router, '/driver/home')} style={styles.headerBtn}>
           <Feather name="arrow-left" size={22} color={theme.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Daily Reports</Text>
