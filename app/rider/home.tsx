@@ -9,6 +9,7 @@ type DiscountResult = {
 };
 import { getPartnerToken, sendPushNotification } from '@/lib/notifications';
 import { GO_CASH_ENABLED } from '@/constants/features';
+import { expectAdjustResult, clearAdjustExpect, AdjustResult } from '@/lib/adjustPin';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { useUnreadMessages } from '@/lib/useUnreadMessages';
@@ -236,6 +237,17 @@ export default function RiderHomeScreen() {
   const [nearbyDrivers, setNearbyDrivers] = useState<any[]>([]);
   const [fareEstimate, setFareEstimate] = useState<number | null>(null);
   const [fareBreakdown, setFareBreakdown] = useState<FareResult | null>(null);
+  // Full quote-fare response — holds the per-component numbers (legs, outskirts,
+  // night, stops), the pre-discount rider_fare and the label the server picked.
+  // Device never recomputes any of these; we just render what the server sent.
+  const [quoteData, setQuoteData] = useState<any>(null);
+  const [showFareDetails, setShowFareDetails] = useState(false);
+  const [showPromoSheet, setShowPromoSheet] = useState(false);
+  // null  = use whatever discount quote-fare picks on its own
+  // 'none' = explicit skip (sent as no discount_id)
+  // string = pass this discount_id to quote-fare
+  const [selectedPromoId, setSelectedPromoId] = useState<string | 'none' | null>(null);
+  const [availablePromos, setAvailablePromos] = useState<{ id: string; name: string; value_label: string }[]>([]);
   const [calculatingFare, setCalculatingFare] = useState(false);
   const [quoteId, setQuoteId] = useState<string | null>(null);
   const [quoteExpiresAt, setQuoteExpiresAt] = useState<string | null>(null);
@@ -271,6 +283,12 @@ export default function RiderHomeScreen() {
   const isDispatchingRef = useRef(false);
   const handledReofferAttemptRef = useRef(0);
   const requestingRef = useRef(false);
+  // Pickup must be confirmed on the Adjust map once per booking. When the
+  // rider taps Request without having confirmed, we open adjust mode first;
+  // after they confirm we auto-continue only if the fresh quote matches the
+  // one they saw, otherwise they tap Request a second time on the new fare.
+  const pickupAdjustedThisBookingRef = useRef(false);
+  const awaitPickupQuoteRef = useRef<{ fareBefore: number | null } | null>(null);
   const [dispatchAttempt, setDispatchAttempt] = useState(0);
   const locationRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const locationWatcherRef = useRef<Location.LocationSubscription | null>(null);
@@ -354,6 +372,8 @@ export default function RiderHomeScreen() {
   // button can sit clear of it on notched iPhones and tall Android devices.
   const [topBannerHeight, setTopBannerHeight] = useState(0);
   useEffect(() => { if (!currentRide) setTopBannerHeight(0); }, [currentRide]);
+  const [showFareRecalcBanner, setShowFareRecalcBanner] = useState(false);
+  useEffect(() => { if (!currentRide) setShowFareRecalcBanner(false); }, [currentRide]);
 
   // Progressive sheet: as soon as a destination resolves to coords we slide
   // the confirm sheet up — the fare quote can still be in flight (we show a
@@ -413,6 +433,74 @@ export default function RiderHomeScreen() {
   useEffect(() => {
     if (panelMode === 'search') reloadPlacesLists();
   }, [panelMode]);
+
+  // Fetch available promotions once the confirm panel opens so the picker has
+  // something to show. Cheap, infrequent — no realtime needed.
+  useEffect(() => {
+    if (panelMode !== 'confirm') return;
+    (async () => {
+      try {
+        const { data } = await supabase.rpc('my_promotions');
+        setAvailablePromos(((data as any[]) || []).map((p) => ({ id: p.id, name: p.name, value_label: p.value_label })));
+      } catch {}
+    })();
+  }, [panelMode]);
+
+  // Opens the Adjust-pin screen and routes the confirmed result back to the
+  // correct piece of local state (pickup / drop-off / stop). The quote is
+  // refetched by the existing effect on [selectedDestCoords, pickup*, stops].
+  const openAdjust = (args: {
+    kind: 'pickup' | 'dropoff' | 'stop';
+    lat: number;
+    lng: number;
+    address: string;
+    stopIndex?: number;
+  }) => {
+    if (!Number.isFinite(args.lat) || !Number.isFinite(args.lng)) return;
+    expectAdjustResult((r: AdjustResult) => {
+      if (r.kind === 'pickup') {
+        setPickupLat(r.lat);
+        setPickupLng(r.lng);
+        setPickupLocation(r.address);
+      } else if (r.kind === 'dropoff') {
+        setDestination(r.address);
+        setSelectedDestCoords({ lat: r.lat, lng: r.lng });
+      } else if (r.kind === 'stop' && typeof r.stopIndex === 'number') {
+        setStops((prev) => prev.map((s, i) => (i === r.stopIndex ? r.address : s)));
+      }
+    });
+    router.push({
+      pathname: '/places/adjust',
+      params: {
+        kind: args.kind,
+        lat: String(args.lat),
+        lng: String(args.lng),
+        address: args.address,
+        stopIndex: args.stopIndex != null ? String(args.stopIndex) : '',
+        fallback: '/rider/home',
+      },
+    } as any);
+  };
+
+  // If the user navigates away without confirming, drop the pending listener
+  // on unmount so a later adjust session doesn't fire a stale update.
+  useEffect(() => clearAdjustExpect, []);
+
+  // When a post-pickup-adjust quote arrives, auto-continue the request if the
+  // fare didn't change; otherwise let the user tap Request again on the new
+  // amount (handled by the Request button re-enabling once fareEstimate lands).
+  useEffect(() => {
+    const pending = awaitPickupQuoteRef.current;
+    if (!pending) return;
+    if (calculatingFare) return;
+    if (!fareEstimate) return; // quote failed — fareError already showing
+    awaitPickupQuoteRef.current = null;
+    const fareBefore = pending.fareBefore;
+    if (fareBefore != null && Math.ceil(fareEstimate) === Math.ceil(fareBefore)) {
+      requestRide();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calculatingFare, fareEstimate]);
 
   const chooseLandmarkAsDestination = (lm: Landmark) => {
     if (destDebounceRef.current) clearTimeout(destDebounceRef.current);
@@ -863,6 +951,9 @@ export default function RiderHomeScreen() {
     setDestination('');
     setFareEstimate(0);
     setPickupLocation('My Current Location');
+    pickupAdjustedThisBookingRef.current = false;
+    awaitPickupQuoteRef.current = null;
+    setSelectedPromoId(null);
 
     try {
       const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
@@ -1135,6 +1226,7 @@ export default function RiderHomeScreen() {
     setQuoteId(null);
     setQuoteExpiresAt(null);
     setDistanceEstimated(false);
+    setQuoteData(null);
   };
 
   const calculateFareAuto = async (): Promise<{ id: string; expiresAt: string | null } | null> => {
@@ -1163,6 +1255,10 @@ export default function RiderHomeScreen() {
           dropoff_lng: selectedDestCoords.lng,
           destination,
           stops_count: stops.length,
+          // Rider chose a specific promotion → honor it. 'none' asks the server
+          // to skip the auto-pick. null leaves it to the server.
+          ...(selectedPromoId && selectedPromoId !== 'none' ? { discount_id: selectedPromoId } : {}),
+          ...(selectedPromoId === 'none' ? { discount_id: null } : {}),
         },
       });
 
@@ -1170,7 +1266,13 @@ export default function RiderHomeScreen() {
 
       if (error || !data || data.error) {
         clearFareState();
-        setFareError("Couldn't get a fare. Please try again.");
+        setQuoteData(null);
+        const code = data?.error as string | undefined;
+        if (code === 'outside_service_area') {
+          setFareError("That point is outside PragyaGo's towns. Adjust the pin and try again.");
+        } else {
+          setFareError("Couldn't get a fare. Please try again.");
+        }
         return null;
       }
 
@@ -1200,6 +1302,7 @@ export default function RiderHomeScreen() {
       setFareEstimate(data.final_fare);
       setQuoteId(data.quote_id);
       setQuoteExpiresAt(data.expires_at ?? null);
+      setQuoteData(data);
       return { id: data.quote_id, expiresAt: data.expires_at ?? null };
     } catch (_) {
       if (requestId !== quoteRequestIdRef.current) return null;
@@ -1228,7 +1331,7 @@ export default function RiderHomeScreen() {
       setFareError(null);
       setRoutePoints([]);
     }
-  }, [stops, selectedDestCoords, pickupLat, pickupLng]);
+  }, [stops, selectedDestCoords, pickupLat, pickupLng, selectedPromoId]);
 
   const requestedFitDoneRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1308,7 +1411,16 @@ export default function RiderHomeScreen() {
               await handleDriverCancelled(ride);
               return;
             }
-            setCurrentRide(ride);
+            // When the server recalculates the fare mid-ride, surface the
+            // banner exactly once per ride by comparing against the previous
+            // in-memory flag.
+            setCurrentRide((prev: any) => {
+              const wasRecalculated = prev?.fare_recalculated === true;
+              if (ride.fare_recalculated === true && !wasRecalculated) {
+                setShowFareRecalcBanner(true);
+              }
+              return ride;
+            });
             setRideStatus(ride.status);
 
             if (ride.status === 'accepted' && ride.driver_id) {
@@ -1722,6 +1834,36 @@ export default function RiderHomeScreen() {
 
   const requestRide = async () => {
     if (requestingRef.current) return; // synchronous guard — instant, no re-render lag
+
+    // Uber-style: first tap on Request opens the pickup-adjust map. The
+    // listener writes the new pickup and arms awaitPickupQuoteRef so the
+    // post-quote watcher auto-continues iff the fare didn't change.
+    if (!pickupAdjustedThisBookingRef.current) {
+      if (!location) { Alert.alert('Location Error', 'Could not get your location.'); return; }
+      const originLat = pickupLat ?? location.latitude;
+      const originLng = pickupLng ?? location.longitude;
+      if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) return;
+      awaitPickupQuoteRef.current = { fareBefore: fareEstimate };
+      expectAdjustResult((r) => {
+        if (r.kind !== 'pickup') return;
+        setPickupLat(r.lat);
+        setPickupLng(r.lng);
+        setPickupLocation(r.address);
+        pickupAdjustedThisBookingRef.current = true;
+      });
+      router.push({
+        pathname: '/places/adjust',
+        params: {
+          kind: 'pickup',
+          lat: String(originLat),
+          lng: String(originLng),
+          address: pickupLat ? pickupLocation : '',
+          fallback: '/rider/home',
+        },
+      } as any);
+      return;
+    }
+
     requestingRef.current = true;
     setRequesting(true);
     try {
@@ -1858,6 +2000,9 @@ export default function RiderHomeScreen() {
       clearFareState();
       setFareError(null);
       setPickupLocation('My Current Location'); setPickupLat(null); setPickupLng(null);
+      pickupAdjustedThisBookingRef.current = false;
+      awaitPickupQuoteRef.current = null;
+      setSelectedPromoId(null);
     } catch (error: any) {
       console.error('Ride request error:', error?.code || 'unknown');
       Alert.alert('Error', error?.message || 'Could not request ride. Please try again.');
@@ -2001,9 +2146,14 @@ export default function RiderHomeScreen() {
     return '';
   };
 
-  const displayFare = finalFare
-    ? (typeof finalFare === 'string' ? parseFloat(finalFare) : finalFare)
-    : parseFloat(String(currentRide?.discounted_fare ?? currentRide?.fare_ghs ?? 0));
+  // Prefer the ride row's current final_fare_ghs so a mid-ride
+  // fare_recalculated update flows straight into the payment panel without
+  // needing a user action. Fall back to the stashed finalFare, then the row's
+  // historical discounted_fare / fare_ghs for older rides.
+  const displayFare = parseFloat(String(
+    currentRide?.final_fare_ghs
+      ?? (finalFare != null ? finalFare : (currentRide?.discounted_fare ?? currentRide?.fare_ghs ?? 0))
+  ));
   const driverInitials = (driverInfo?.full_name || '')
     .split(' ').map((n: string) => n[0]).filter(Boolean).join('').toUpperCase().slice(0, 2) || '?';
 
@@ -2092,6 +2242,43 @@ export default function RiderHomeScreen() {
           }}>
             <Feather name="check-circle" size={22} color={theme.green} />
             <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>You have arrived!</Text>
+          </View>
+        ) : null}
+
+        {currentRide && showFareRecalcBanner ? (
+          <View
+            style={{
+              position: 'absolute',
+              top: insets.top + 12 + (topBannerHeight > 0 ? topBannerHeight + 56 : 60),
+              left: 16, right: 16,
+              zIndex: 20,
+              backgroundColor: theme.amberLight ?? theme.greenLight,
+              borderRadius: 12,
+              padding: 12,
+              flexDirection: 'row', alignItems: 'center',
+              elevation: 6,
+              shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8,
+            }}
+          >
+            <Feather name="alert-circle" size={18} color={theme.amber ?? theme.green} style={{ marginRight: 10 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>
+                Fare recalculated — GH₵ {Number(currentRide.final_fare_ghs ?? currentRide.fare_ghs ?? 0).toFixed(2)}
+              </Text>
+              {currentRide.fare_adjustment_reason ? (
+                <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }} numberOfLines={2}>
+                  {currentRide.fare_adjustment_reason}
+                </Text>
+              ) : null}
+            </View>
+            <TouchableOpacity
+              onPress={() => setShowFareRecalcBanner(false)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss fare recalculated"
+            >
+              <Feather name="x" size={18} color={theme.text} />
+            </TouchableOpacity>
           </View>
         ) : null}
 
@@ -2790,7 +2977,7 @@ export default function RiderHomeScreen() {
                       autoFocus
                     />
                     {destination.length > 0 ? (
-                      <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setLandmarkSearchResults([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); }}>
+                      <TouchableOpacity style={styles.clearBtn} onPress={() => { setDestination(''); setDestinationSuggestions([]); setLandmarkSearchResults([]); setFareEstimate(0); setFareBreakdown(null); setDiscountResult(null); setOriginalFare(null); setSelectedDestCoords(null); pickupAdjustedThisBookingRef.current = false; awaitPickupQuoteRef.current = null; }}>
                         <Text style={styles.clearBtnText}>✕</Text>
                       </TouchableOpacity>
                     ) : null}
@@ -3132,31 +3319,122 @@ export default function RiderHomeScreen() {
                 <View style={styles.connectorDotBlue} />
               </View>
               <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={{ fontSize: 14, color: theme.text, marginBottom: 4 }} numberOfLines={2}>
-                  {pickupLat ? pickupLocation : 'My Current Location'}
-                </Text>
-                {stops.map((s, i) => (
-                  <Text key={i} style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 4 }} numberOfLines={2}>
-                    {s}
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <Text style={{ flex: 1, fontSize: 14, color: theme.text }} numberOfLines={2}>
+                    {pickupLat ? pickupLocation : 'My Current Location'}
                   </Text>
+                  <TouchableOpacity
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    onPress={() => {
+                      const lat = pickupLat ?? location?.latitude;
+                      const lng = pickupLng ?? location?.longitude;
+                      if (lat == null || lng == null) return;
+                      openAdjust({ kind: 'pickup', lat, lng, address: pickupLat ? pickupLocation : '' });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Adjust pickup pin"
+                  >
+                    <Text style={{ fontSize: 13, color: theme.green, fontWeight: '700', paddingHorizontal: 6 }}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
+                {stops.map((s, i) => (
+                  <View key={`stop-${i}`} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={{ flex: 1, fontSize: 13, color: theme.textSecondary }} numberOfLines={2}>
+                      {s}
+                    </Text>
+                    <TouchableOpacity
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      onPress={async () => {
+                        const coords = await geocodeLabel(s);
+                        if (!coords) {
+                          Alert.alert("Couldn't locate stop", 'Please re-enter this stop address.');
+                          return;
+                        }
+                        openAdjust({ kind: 'stop', lat: coords.lat, lng: coords.lng, address: s, stopIndex: i });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Adjust stop ${i + 1}`}
+                    >
+                      <Text style={{ fontSize: 13, color: theme.green, fontWeight: '700', paddingHorizontal: 6 }}>Edit</Text>
+                    </TouchableOpacity>
+                  </View>
                 ))}
-                <Text style={{ fontSize: 14, color: theme.text, fontWeight: '600' }} numberOfLines={2}>
-                  {destination}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={{ flex: 1, fontSize: 14, color: theme.text, fontWeight: '600' }} numberOfLines={2}>
+                    {destination}
+                  </Text>
+                  <TouchableOpacity
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    onPress={() => {
+                      if (!selectedDestCoords) return;
+                      openAdjust({
+                        kind: 'dropoff',
+                        lat: selectedDestCoords.lat,
+                        lng: selectedDestCoords.lng,
+                        address: destination,
+                      });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Adjust drop-off pin"
+                  >
+                    <Text style={{ fontSize: 13, color: theme.green, fontWeight: '700', paddingHorizontal: 6 }}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
 
             {fareEstimate ? (
               <View style={styles.fareBadgeWrapper}>
                 <View style={styles.fareBadge}>
-                  <MoneyText value={String(Math.ceil(fareEstimate))} style={styles.fareBadgeAmount} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <MoneyText value={String(Math.ceil(fareEstimate))} style={styles.fareBadgeAmount} />
+                    {quoteData && Number(quoteData.discount_amount || 0) > 0 ? (
+                      <Text style={{ fontSize: 14, color: theme.textSecondary, textDecorationLine: 'line-through' }}>
+                        GH₵ {Math.ceil(Number(quoteData.rider_fare || 0))}
+                      </Text>
+                    ) : null}
+                  </View>
                   <Text style={styles.fareBadgeLabel}>Estimated Fare</Text>
+                  {quoteData && Number(quoteData.discount_amount || 0) > 0 && quoteData.discount_label ? (
+                    <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 6 }}>
+                      <View style={{ backgroundColor: theme.greenLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Feather name="tag" size={12} color={theme.green} />
+                        <Text style={{ color: theme.green, fontSize: 12, fontWeight: '700' }}>{quoteData.discount_label}</Text>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
                 {distanceEstimated ? (
                   <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 6, textAlign: 'center' }}>
                     Couldn't measure the distance — fare is an estimate.
                   </Text>
                 ) : null}
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setShowFareDetails(true)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Show fare details"
+                  >
+                    <Feather name="info" size={14} color={theme.green} />
+                    <Text style={{ color: theme.green, fontWeight: '700', fontSize: 13 }}>Fare details</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => setShowPromoSheet(true)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose promo"
+                  >
+                    <Feather name="gift" size={14} color={theme.green} />
+                    <Text style={{ color: theme.green, fontWeight: '700', fontSize: 13 }}>
+                      {selectedPromoId === 'none' ? 'Promo: None' : quoteData?.discount_label ? `Promo: ${quoteData.discount_label}` : 'Promo'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ) : calculatingFare ? (
               <View style={styles.fareBadgeWrapper}>
@@ -3164,6 +3442,12 @@ export default function RiderHomeScreen() {
                   <View style={styles.fareSkeletonBar} />
                   <Text style={styles.fareBadgeLabel}>Estimating fare…</Text>
                 </View>
+              </View>
+            ) : fareError ? (
+              <View style={styles.fareBadgeWrapper}>
+                <Text style={{ fontSize: 13, color: theme.red, textAlign: 'center', marginVertical: 12 }}>
+                  {fareError}
+                </Text>
               </View>
             ) : null}
 
@@ -3181,12 +3465,170 @@ export default function RiderHomeScreen() {
               </View>
             )}
 
-            <TouchableOpacity style={[styles.requestButton, requesting && styles.buttonDisabled]} onPress={requestRide} disabled={requesting}>
-              {requesting ? <ActivityIndicator color="#fff" /> : <ButtonText style={styles.requestButtonText}>🛺 Request Pragya</ButtonText>}
+            <TouchableOpacity
+              style={[styles.requestButton, (requesting || calculatingFare || !fareEstimate) && styles.buttonDisabled]}
+              onPress={requestRide}
+              disabled={requesting || calculatingFare || !fareEstimate}
+            >
+              {requesting || calculatingFare ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <ButtonText style={styles.requestButtonText}>🛺 Request Pragya</ButtonText>
+              )}
             </TouchableOpacity>
           </ScrollView>
         </View>
       ) : null}
+
+      {/* Fare details bottom sheet — reads only non-zero fields from the
+          quote-fare response. No device-side arithmetic. */}
+      <Modal visible={showFareDetails} transparent animationType="slide" onRequestClose={() => setShowFareDetails(false)}>
+        <View style={[styles.modalOverlay, { justifyContent: 'flex-end' }]}>
+          <View style={{ backgroundColor: theme.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: Math.max(insets.bottom, 16) }}>
+            <View style={{ padding: 20 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>Fare details</Text>
+                <TouchableOpacity
+                  onPress={() => setShowFareDetails(false)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close fare details"
+                >
+                  <Feather name="x" size={22} color={theme.text} />
+                </TouchableOpacity>
+              </View>
+
+              {quoteData ? (() => {
+                const q = quoteData;
+                const rows: { label: string; value: string; green?: boolean }[] = [];
+                const legs = Number(q.legs || 0);
+                const legFare = Number(q.leg_fare || 0);
+                if (legs > 0 && legFare > 0) {
+                  const legLabel = legs === 1 ? 'Trip' : `${legs} legs`;
+                  rows.push({ label: legLabel, value: `GH₵ ${(legs * legFare).toFixed(2)}` });
+                }
+                if (Number(q.off_road_extra || 0) > 0) {
+                  rows.push({ label: 'Off main road', value: `GH₵ ${Number(q.off_road_extra).toFixed(2)}` });
+                }
+                if (Number(q.outskirts_extra || 0) > 0) {
+                  const km = Number(q.outskirts_km || 0);
+                  rows.push({
+                    label: km > 0 ? `Outside town (${km.toFixed(1)} km)` : 'Outside town',
+                    value: `GH₵ ${Number(q.outskirts_extra).toFixed(2)}`,
+                  });
+                }
+                if (q.night && Number(q.night_extra || 0) > 0) {
+                  rows.push({ label: 'Night fare', value: `GH₵ ${Number(q.night_extra).toFixed(2)}` });
+                }
+                if (Number(q.stops_charge || 0) > 0) {
+                  rows.push({ label: 'Stops', value: `GH₵ ${Number(q.stops_charge).toFixed(2)}` });
+                }
+                if (Number(q.discount_amount || 0) > 0) {
+                  rows.push({
+                    label: q.discount_label ? `Discount (${q.discount_label})` : 'Discount',
+                    value: `− GH₵ ${Number(q.discount_amount).toFixed(2)}`,
+                    green: true,
+                  });
+                }
+                return (
+                  <View>
+                    {rows.map((r, i) => (
+                      <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border }}>
+                        <Text style={{ fontSize: 14, color: theme.textSecondary }}>{r.label}</Text>
+                        <Text style={{ fontSize: 14, color: r.green ? theme.green : theme.text, fontWeight: '600' }}>{r.value}</Text>
+                      </View>
+                    ))}
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12 }}>
+                      <Text style={{ fontSize: 16, color: theme.text, fontWeight: '800' }}>Total</Text>
+                      <Text style={{ fontSize: 16, color: theme.text, fontWeight: '800' }}>GH₵ {Number(q.final_fare || 0).toFixed(2)}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 14, textAlign: 'center' }}>
+                      Pay your driver in cash.
+                    </Text>
+                  </View>
+                );
+              })() : (
+                <Text style={{ color: theme.textSecondary }}>No fare yet.</Text>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Promo picker — rider chooses one from their added promotions, 'None'
+          to skip, or opens the Promotions screen to add a new code. The choice
+          triggers a fresh quote-fare via the effect dependency. */}
+      <Modal visible={showPromoSheet} transparent animationType="slide" onRequestClose={() => setShowPromoSheet(false)}>
+        <View style={[styles.modalOverlay, { justifyContent: 'flex-end' }]}>
+          <View style={{ backgroundColor: theme.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: Math.max(insets.bottom, 16), maxHeight: '80%' }}>
+            <View style={{ padding: 20 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>Promotions</Text>
+                <TouchableOpacity
+                  onPress={() => setShowPromoSheet(false)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close promotions"
+                >
+                  <Feather name="x" size={22} color={theme.text} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 360 }}>
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border }}
+                  onPress={() => { setSelectedPromoId('none'); setShowPromoSheet(false); }}
+                >
+                  <View style={{
+                    width: 20, height: 20, borderRadius: 10,
+                    borderWidth: 2, borderColor: selectedPromoId === 'none' ? theme.green : theme.border,
+                    backgroundColor: selectedPromoId === 'none' ? theme.green : 'transparent',
+                    marginRight: 12,
+                  }} />
+                  <Text style={{ flex: 1, fontSize: 15, color: theme.text }}>None</Text>
+                </TouchableOpacity>
+
+                {availablePromos.length === 0 ? (
+                  <Text style={{ fontSize: 13, color: theme.textSecondary, paddingVertical: 14, textAlign: 'center' }}>
+                    You have no promotions yet.
+                  </Text>
+                ) : (
+                  availablePromos.map((p) => {
+                    const active = selectedPromoId === p.id || (selectedPromoId == null && quoteData?.discount_id === p.id);
+                    return (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border }}
+                        onPress={() => { setSelectedPromoId(p.id); setShowPromoSheet(false); }}
+                      >
+                        <View style={{
+                          width: 20, height: 20, borderRadius: 10,
+                          borderWidth: 2, borderColor: active ? theme.green : theme.border,
+                          backgroundColor: active ? theme.green : 'transparent',
+                          marginRight: 12,
+                        }} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 15, color: theme.text, fontWeight: '600' }} numberOfLines={1}>{p.name}</Text>
+                          <Text style={{ fontSize: 12, color: theme.textSecondary }}>{p.value_label}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </ScrollView>
+
+              <TouchableOpacity
+                onPress={() => { setShowPromoSheet(false); router.push('/rider-screens/promotions' as any); }}
+                style={{ marginTop: 14, paddingVertical: 12, borderRadius: 10, borderWidth: 1, borderColor: theme.green, alignItems: 'center' }}
+                accessibilityRole="button"
+                accessibilityLabel="Enter a promo code"
+              >
+                <Text style={{ color: theme.green, fontWeight: '700' }}>Enter a promo code</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Save Place Modal */}
       <Modal visible={showSaveModal} transparent animationType="fade">

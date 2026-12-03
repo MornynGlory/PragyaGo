@@ -1322,21 +1322,108 @@ export default function DriverHome() {
     }
   }
 
+  // Server-side arrival: hands the final location to arrive_at_destination,
+  // which decides whether to recalculate the fare (ends-far-from-dropoff case).
+  // The ride row's status, final_fare_ghs and fare_adjustment_reason are set
+  // by the RPC — we only reflect its response in UI.
+  const arriveInFlightRef = useRef(false)
+  const [arriving, setArriving] = useState(false)
+
+  async function getArrivalFix(): Promise<{ lat: number; lng: number } | null> {
+    try {
+      const fresh = await Promise.race<Location.LocationObject | null>([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000)),
+      ])
+      if (fresh?.coords && Number.isFinite(fresh.coords.latitude) && Number.isFinite(fresh.coords.longitude)) {
+        return { lat: fresh.coords.latitude, lng: fresh.coords.longitude }
+      }
+    } catch {}
+    try {
+      const last = await Location.getLastKnownPositionAsync()
+      if (last?.coords && Number.isFinite(last.coords.latitude) && Number.isFinite(last.coords.longitude)) {
+        return { lat: last.coords.latitude, lng: last.coords.longitude }
+      }
+    } catch {}
+    return null
+  }
+
+  const arriveErrorMessage = (code?: string): string => {
+    switch (code) {
+      case 'not_your_ride': return "This ride isn't assigned to you anymore."
+      case 'ride_not_in_progress': return 'This ride is not in progress.'
+      case 'invalid_location': return "We couldn't read your location. Check GPS signal and try again."
+      default: return 'Could not confirm arrival. Please try again.'
+    }
+  }
+
   async function handleArrivedAtDestination() {
     if (!activeRide) return
-    const estimatedFare = parseFloat(activeRide?.fare_ghs || '0')
-    const { error } = await supabase
-      .from('rides')
-      .update({ status: 'payment_pending' })
-      .eq('id', activeRide.id)
-    if (!error) {
+    if (arriveInFlightRef.current) return
+    arriveInFlightRef.current = true
+    setArriving(true)
+    try {
+      const fix = await getArrivalFix()
+      if (!fix) {
+        Alert.alert(
+          'Location needed',
+          "We couldn't read your location. Check GPS signal and try again.",
+          [{ text: 'Retry', onPress: () => handleArrivedAtDestination() }, { text: 'Cancel', style: 'cancel' }],
+        )
+        return
+      }
+
+      const { data, error } = await supabase.rpc('arrive_at_destination', {
+        p_ride_id: activeRide.id,
+        p_lat: fix.lat,
+        p_lng: fix.lng,
+      })
+
+      if (error || !data?.success) {
+        const code = (error as any)?.message || data?.error
+        Alert.alert(
+          'Error',
+          arriveErrorMessage(code),
+          [{ text: 'Retry', onPress: () => handleArrivedAtDestination() }, { text: 'Cancel', style: 'cancel' }],
+        )
+        return
+      }
+
+      // Reflect the server's authoritative fare locally so the rest of the
+      // sheet (NavBottomBar, boarding card, Go Cash copy) shows rider_pays.
+      const riderPays = Number(data.rider_pays ?? data.fare ?? activeRide.fare_ghs ?? 0)
+      setActiveRide((prev: any) => prev ? {
+        ...prev,
+        status: 'payment_pending',
+        final_fare_ghs: riderPays,
+        fare_recalculated: !!data.recalculated,
+        fare_adjustment_reason: data.reason ?? prev.fare_adjustment_reason,
+      } : prev)
       setRideStatus('payment_pending')
+
+      if (data.recalculated) {
+        const moved = data.moved_m != null ? Math.round(Number(data.moved_m)) : null
+        Alert.alert(
+          'Fare recalculated',
+          `Collect GH₵ ${riderPays.toFixed(2)}` +
+          (moved != null ? ` (ended ${moved} m from the booked drop-off).` : '.') +
+          (data.reason ? `\n\n${data.reason}` : ''),
+        )
+      } else {
+        Alert.alert(
+          'Arrived at Destination!',
+          `Collect GH₵ ${riderPays.toFixed(2)}\nPlease wait for the rider to confirm payment.`,
+        )
+      }
+    } catch (e: any) {
       Alert.alert(
-        'Arrived at Destination!',
-        `Fare: GH₵ ${estimatedFare.toFixed(2)}\nPlease wait for the rider to confirm payment.`
+        'Error',
+        arriveErrorMessage(e?.message),
+        [{ text: 'Retry', onPress: () => handleArrivedAtDestination() }, { text: 'Cancel', style: 'cancel' }],
       )
-    } else {
-      Alert.alert('Error', 'Could not update status. Please try again.')
+    } finally {
+      arriveInFlightRef.current = false
+      setArriving(false)
     }
   }
 
@@ -1445,7 +1532,12 @@ export default function DriverHome() {
       }
     }
     if (rideStatus === 'in_progress') {
-      return { label: 'Arrived at Destination', color: theme.green, action: handleArrivedAtDestination }
+      return {
+        label: arriving ? 'Confirming…' : 'Arrived at Destination',
+        color: theme.green,
+        action: handleArrivedAtDestination,
+        disabled: arriving,
+      }
     }
     if (rideStatus === 'arrived_destination' || rideStatus === 'payment_pending') {
       if (activeRide?.rider_confirmed_payment) {
@@ -1763,7 +1855,7 @@ export default function DriverHome() {
             chatUnreadCount={chatUnreadCount}
             pickupAddress={activeRide.pickup_address || 'Pickup'}
             dropoffAddress={activeRide.dropoff_address || 'Destination'}
-            fareText={String(activeRide.fare_ghs ?? '0.00')}
+            fareText={String(activeRide.final_fare_ghs ?? activeRide.fare_ghs ?? '0.00')}
             paymentMethod={activeRide.payment_method}
             onPressChat={() => router.push(('/chat/' + activeRide.id) as any)}
             onPressCall={
@@ -1798,7 +1890,7 @@ export default function DriverHome() {
                 </View>
 
                 <View style={{ backgroundColor: theme.greenLight, borderRadius: 10, padding: 12, alignItems: 'center', marginBottom: 12 }}>
-                  <Text style={{ fontSize: 22, fontWeight: '900', color: theme.green }}>GH₵ {activeRide?.fare_ghs}</Text>
+                  <Text style={{ fontSize: 22, fontWeight: '900', color: theme.green }}>GH₵ {activeRide?.final_fare_ghs ?? activeRide?.fare_ghs}</Text>
                   <Text style={{ fontSize: 12, color: theme.textSecondary }}>{activeRide?.payment_method === 'cash' || !GO_CASH_ENABLED ? '💵 Cash' : '📱 Go Cash'}</Text>
                 </View>
 
@@ -1819,7 +1911,7 @@ export default function DriverHome() {
             <>
             <View style={styles.rowBetween}>
               <Text style={[styles.rideStatus, { color: theme.text }]}>{getStatusLabel()}</Text>
-              <View style={styles.fareBadge}><MoneyText value={String(activeRide.fare ?? '0.00')} style={{ color: '#fff' }} /></View>
+              <View style={styles.fareBadge}><MoneyText value={String(activeRide.final_fare_ghs ?? activeRide.fare ?? activeRide.fare_ghs ?? '0.00')} style={{ color: '#fff' }} /></View>
             </View>
 
             {riderInfo && ['accepted', 'rider_boarding', 'in_progress', 'arrived_destination', 'payment_pending'].includes(rideStatus) ? (
@@ -1892,7 +1984,7 @@ export default function DriverHome() {
                     ✅ Go Cash Payment Received
                   </Text>
                   <Text style={{ color: theme.green, fontSize: 13, marginTop: 4 }}>
-                    GH₵ {activeRide?.fare_ghs} deducted from rider's wallet
+                    GH₵ {activeRide?.final_fare_ghs ?? activeRide?.fare_ghs} deducted from rider's wallet
                   </Text>
                 </View>
               ) : (

@@ -151,6 +151,7 @@ export default function RootLayout() {
         <Stack.Screen name="rider" options={{ headerShown: false }} />
         <Stack.Screen name="rider-screens/gocash" options={{ headerShown: false }} />
         <Stack.Screen name="rider-screens/edit-profile" options={{ headerShown: false }} />
+        <Stack.Screen name="rider-screens/promotions" options={{ headerShown: false }} />
         <Stack.Screen name="driver" options={{ headerShown: false }} />
         <Stack.Screen name="driver-screens/wallet" options={{ headerShown: false }} />
         <Stack.Screen name="driver-screens/edit-profile" options={{ headerShown: false }} />
@@ -160,6 +161,7 @@ export default function RootLayout() {
         <Stack.Screen name="places/add" options={{ headerShown: false }} />
         <Stack.Screen name="places/saved" options={{ headerShown: false }} />
         <Stack.Screen name="places/mine" options={{ headerShown: false }} />
+        <Stack.Screen name="places/adjust" options={{ headerShown: false }} />
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
