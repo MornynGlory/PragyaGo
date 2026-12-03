@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { View, Text, TouchableOpacity, Pressable } from 'react-native'
 import { Feather } from '@expo/vector-icons'
 import { ButtonText, MoneyText, TurnCardText } from '@/components/ui/typography'
+import { GO_CASH_ENABLED } from '@/constants/features'
 
 type ThemeColors = {
   card: string
@@ -180,7 +181,7 @@ export default function NavBottomBar({
           }}>
             <MoneyText value={fareText} showCurrency style={{ fontSize: 20, color: theme.green }} />
             <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
-              {paymentMethod === 'cash' ? '💵 Cash' : '📱 Go Cash'}
+              {paymentMethod === 'cash' || !GO_CASH_ENABLED ? '💵 Cash' : '📱 Go Cash'}
             </Text>
           </View>
 

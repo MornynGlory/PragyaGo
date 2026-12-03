@@ -8,6 +8,7 @@ type DiscountResult = {
   message: string | null;
 };
 import { getPartnerToken, sendPushNotification } from '@/lib/notifications';
+import { GO_CASH_ENABLED } from '@/constants/features';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { useUnreadMessages } from '@/lib/useUnreadMessages';
@@ -1471,6 +1472,7 @@ export default function RiderHomeScreen() {
   };
 
   const fetchGoCashBalance = async () => {
+    if (!GO_CASH_ENABLED) return;
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     const { data } = await supabase
@@ -1482,6 +1484,7 @@ export default function RiderHomeScreen() {
   };
 
   useEffect(() => {
+    if (!GO_CASH_ENABLED) return;
     if (rideStatus === 'arrived_destination' || rideStatus === 'payment_pending') {
       fetchGoCashBalance();
     }
@@ -1741,7 +1744,7 @@ export default function RiderHomeScreen() {
       return;
     }
 
-    if (paymentMethod === 'go_cash' && fareEstimate != null && goCashBalance < fareEstimate) {
+    if (GO_CASH_ENABLED && paymentMethod === 'go_cash' && fareEstimate != null && goCashBalance < fareEstimate) {
       Alert.alert(
         'Top up Go Cash',
         `Your Go Cash balance (GH₵ ${goCashBalance.toFixed(2)}) is not enough for this fare (GH₵ ${Math.ceil(fareEstimate)}).`,
@@ -1793,7 +1796,7 @@ export default function RiderHomeScreen() {
         p_pickup_address: pickupAddress,
         p_dropoff_address: destination,
         p_stops: allStops,
-        p_payment_method: paymentMethod,
+        p_payment_method: GO_CASH_ENABLED ? paymentMethod : 'cash',
       });
 
       if (rpcError) {
@@ -2470,7 +2473,7 @@ export default function RiderHomeScreen() {
       ) : null}
 
       {currentRide && ['arrived_destination', 'payment_pending'].includes(rideStatus) ? (
-        currentRide.payment_method === 'go_cash' ? (
+        GO_CASH_ENABLED && currentRide.payment_method === 'go_cash' ? (
           (() => {
             const fareAmount = typeof displayFare === 'string' ? parseFloat(displayFare) : displayFare;
             const hasEnoughBalance = goCashBalance >= fareAmount;
@@ -3164,17 +3167,19 @@ export default function RiderHomeScreen() {
               </View>
             ) : null}
 
-            <View style={styles.paymentContainer}>
-              <Text style={styles.paymentLabel}>Payment Method</Text>
-              <View style={styles.paymentOptions}>
-                <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'cash' ? styles.paymentActiveCash : null]} onPress={() => setPaymentMethod('cash')}>
-                  <Text style={[styles.paymentText, paymentMethod === 'cash' ? styles.paymentTextActive : null]}>Cash</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'go_cash' ? styles.paymentActiveMomo : null]} onPress={() => setPaymentMethod('go_cash')}>
-                  <Text style={[styles.paymentText, paymentMethod === 'go_cash' ? styles.paymentTextActive : null]}>Go Cash</Text>
-                </TouchableOpacity>
+            {GO_CASH_ENABLED && (
+              <View style={styles.paymentContainer}>
+                <Text style={styles.paymentLabel}>Payment Method</Text>
+                <View style={styles.paymentOptions}>
+                  <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'cash' ? styles.paymentActiveCash : null]} onPress={() => setPaymentMethod('cash')}>
+                    <Text style={[styles.paymentText, paymentMethod === 'cash' ? styles.paymentTextActive : null]}>Cash</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.paymentOption, paymentMethod === 'go_cash' ? styles.paymentActiveMomo : null]} onPress={() => setPaymentMethod('go_cash')}>
+                    <Text style={[styles.paymentText, paymentMethod === 'go_cash' ? styles.paymentTextActive : null]}>Go Cash</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
+            )}
 
             <TouchableOpacity style={[styles.requestButton, requesting && styles.buttonDisabled]} onPress={requestRide} disabled={requesting}>
               {requesting ? <ActivityIndicator color="#fff" /> : <ButtonText style={styles.requestButtonText}>🛺 Request Pragya</ButtonText>}
@@ -3385,7 +3390,7 @@ export default function RiderHomeScreen() {
               <View style={styles.receiptDetailRow}>
                 <Text style={styles.receiptDetailLabel}>Payment</Text>
                 <Text style={styles.receiptDetailValue}>
-                  {completedRide?.payment_method === 'cash' ? 'Cash' : 'Go Cash'}
+                  {completedRide?.payment_method === 'cash' || !GO_CASH_ENABLED ? 'Cash' : 'Go Cash'}
                 </Text>
               </View>
 

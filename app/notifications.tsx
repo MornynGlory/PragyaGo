@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { goBackOr } from '@/lib/nav';
+import { GO_CASH_ENABLED } from '@/constants/features';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -28,10 +29,11 @@ const TYPE_ICON: Record<string, string> = {
   landmark: '📍',
 };
 
+// Wallet-related routes go to /support while Go Cash is on hold so no tap
+// can deep-link into the hidden wallet screens.
 const TYPE_ROUTE: Record<string, string> = {
-  commission: '/driver-screens/wallet',
-  wallet: '/rider-screens/gocash',
-  withdrawal: '/driver-screens/wallet',
+  commission: GO_CASH_ENABLED ? '/driver-screens/wallet' : '/support',
+  ...(GO_CASH_ENABLED ? { wallet: '/rider-screens/gocash', withdrawal: '/driver-screens/wallet' } : {}),
   support: '/support',
   landmark: '/places/mine',
 };

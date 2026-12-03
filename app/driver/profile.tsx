@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
+import { GO_CASH_ENABLED } from '@/constants/features';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -226,7 +227,9 @@ export default function DriverSettingsScreen() {
         {/* Main menu */}
         <View style={styles.section}>
           <MenuItem icon="user" label="My Profile" onPress={() => router.push('/driver-screens/edit-profile' as any)} styles={styles} theme={theme} />
-          <MenuItem icon="dollar-sign" label="My Wallet" onPress={() => router.push('/driver-screens/wallet' as any)} styles={styles} theme={theme} />
+          {GO_CASH_ENABLED && (
+            <MenuItem icon="dollar-sign" label="My Wallet" onPress={() => router.push('/driver-screens/wallet' as any)} styles={styles} theme={theme} />
+          )}
           <MenuItem icon="bar-chart-2" label="Daily Report" onPress={() => router.push('/driver/earnings' as any)} styles={styles} theme={theme} />
           <MenuItem icon="bell" label="Notifications" onPress={() => router.push('/notifications' as any)} styles={styles} theme={theme} />
           <MenuItem icon="star" label="Saved places" onPress={() => router.push('/places/saved' as any)} styles={styles} theme={theme} />
@@ -370,8 +373,8 @@ export default function DriverSettingsScreen() {
               </Text>
               <Text style={{ color: theme.green, fontSize: 13, lineHeight: 22 }}>
                 • Payment records (7 years){'\n'}
-                • Ride records anonymized (2 years){'\n'}
-                • Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days; balances under GH₵ 15.00 are forfeited because of transfer charges
+                • Ride records anonymized (2 years)
+                {GO_CASH_ENABLED ? `\n• Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days; balances under GH₵ 15.00 are forfeited because of transfer charges` : ''}
               </Text>
             </View>
 

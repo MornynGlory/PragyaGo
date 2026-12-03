@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, Animated, Easing } from 'react-native'
+import { GO_CASH_ENABLED } from '@/constants/features'
 
 type ThemeColors = {
   card: string
@@ -70,7 +71,9 @@ export default function RideSearchingSheet({
         ? 'Drivers nearby · usually under a minute'
         : 'Searching nearby…'
 
-  const paymentLabel = paymentMethod === 'cash' ? '💵 Cash' : paymentMethod === 'go_cash' ? '📱 Go Cash' : paymentMethod
+  const paymentLabel = !GO_CASH_ENABLED || paymentMethod === 'cash'
+    ? '💵 Cash'
+    : paymentMethod === 'go_cash' ? '📱 Go Cash' : paymentMethod
 
   return (
     <View style={{ paddingVertical: 4 }}>

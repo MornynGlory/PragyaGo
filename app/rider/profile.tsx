@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { useTheme } from '@/lib/theme'
+import { GO_CASH_ENABLED } from '@/constants/features'
 import { Feather } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import React, { useEffect, useRef, useState } from 'react'
@@ -53,13 +54,15 @@ export default function RiderProfileScreen() {
         .eq('status', 'completed')
       setTotalRides(count ?? 0)
 
-      const { data: wallet } = await supabase
-        .from('go_cash_transactions')
-        .select('amount')
-        .eq('rider_id', user.id)
-      if (wallet) {
-        const balance = wallet.reduce((sum: number, t: { amount: number }) => sum + (t.amount ?? 0), 0)
-        setGoCashBalance(Math.round(balance * 100) / 100)
+      if (GO_CASH_ENABLED) {
+        const { data: wallet } = await supabase
+          .from('go_cash_transactions')
+          .select('amount')
+          .eq('rider_id', user.id)
+        if (wallet) {
+          const balance = wallet.reduce((sum: number, t: { amount: number }) => sum + (t.amount ?? 0), 0)
+          setGoCashBalance(Math.round(balance * 100) / 100)
+        }
       }
     } catch (e) {
       console.error('fetchProfile error:', e)
@@ -114,23 +117,25 @@ export default function RiderProfileScreen() {
         return
       }
 
-      // Check Go Cash balance for refund eligibility — go_cash_transactions.amount is
-      // already signed (positive for top-ups, negative for spend), matching fetchProfile above.
+      // Go Cash refund eligibility is skipped while the wallet is on hold.
+      // Defaults keep account_deletions rows writable with legacy columns.
       let goCashBalance = 0
       let refundEligible = false
       let refundAmount = 0
 
-      const { data: goCash } = await supabase
-        .from('go_cash_transactions')
-        .select('amount')
-        .eq('rider_id', user.id)
+      if (GO_CASH_ENABLED) {
+        const { data: goCash } = await supabase
+          .from('go_cash_transactions')
+          .select('amount')
+          .eq('rider_id', user.id)
 
-      if (goCash) {
-        goCashBalance = Math.round(goCash.reduce((sum: number, t: { amount: number }) => sum + (t.amount ?? 0), 0) * 100) / 100
+        if (goCash) {
+          goCashBalance = Math.round(goCash.reduce((sum: number, t: { amount: number }) => sum + (t.amount ?? 0), 0) * 100) / 100
 
-        if (goCashBalance >= 15) {
-          refundEligible = true
-          refundAmount = goCashBalance
+          if (goCashBalance >= 15) {
+            refundEligible = true
+            refundAmount = goCashBalance
+          }
         }
       }
 
@@ -165,7 +170,7 @@ export default function RiderProfileScreen() {
       // Show farewell message
       Alert.alert(
         'Account Deletion Requested',
-        refundEligible
+        GO_CASH_ENABLED && refundEligible
           ? `Your account has been deactivated. You have 30 days to change your mind by logging back in.\n\nGo Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days; balances under GH₵ 15.00 are forfeited because of transfer charges. Your balance: GH₵ ${refundAmount.toFixed(2)}.`
           : 'Your account has been deactivated. You have 30 days to change your mind by logging back in. After 30 days your account will be permanently deleted.',
         [{ text: 'OK', onPress: () => router.replace('/') }]
@@ -210,21 +215,25 @@ export default function RiderProfileScreen() {
             <Text style={styles.statValue}>{rating !== null ? rating.toFixed(1) : '—'}</Text>
             <Text style={styles.statLabel}>Rating</Text>
           </View>
-          <View style={styles.statCard}>
-            <Feather name="dollar-sign" size={20} color={theme.green} style={styles.statIcon} />
-            <Text style={styles.statValue}>{goCashBalance.toFixed(2)}</Text>
-            <Text style={styles.statLabel}>Go Cash</Text>
-          </View>
+          {GO_CASH_ENABLED && (
+            <View style={styles.statCard}>
+              <Feather name="dollar-sign" size={20} color={theme.green} style={styles.statIcon} />
+              <Text style={styles.statValue}>{goCashBalance.toFixed(2)}</Text>
+              <Text style={styles.statLabel}>Go Cash</Text>
+            </View>
+          )}
         </View>
 
         {/* ACCOUNT */}
         <Text style={styles.sectionTitle}>ACCOUNT</Text>
         <View style={styles.section}>
-          <MenuItem
-            icon="dollar-sign" iconColor={theme.green} iconBg={theme.greenLight}
-            label="My Wallet" onPress={() => router.push('/rider-screens/gocash' as any)}
-            styles={styles} theme={theme}
-          />
+          {GO_CASH_ENABLED && (
+            <MenuItem
+              icon="dollar-sign" iconColor={theme.green} iconBg={theme.greenLight}
+              label="My Wallet" onPress={() => router.push('/rider-screens/gocash' as any)}
+              styles={styles} theme={theme}
+            />
+          )}
           <MenuItem
             icon="clock" iconColor={theme.blue} iconBg={theme.blueLight}
             label="Ride History" onPress={() => router.push('/rider/history' as any)}
@@ -398,8 +407,8 @@ export default function RiderProfileScreen() {
               <Text style={{ color: theme.red, fontSize: 13, lineHeight: 22 }}>
                 • Your profile and personal information{'\n'}
                 • Your ride history visibility{'\n'}
-                • Your saved preferences{'\n'}
-                • Go Cash balances under GH₵ 15.00 are forfeited because of transfer charges
+                • Your saved preferences
+                {GO_CASH_ENABLED ? `\n• Go Cash balances under GH₵ 15.00 are forfeited because of transfer charges` : ''}
               </Text>
             </View>
 
@@ -415,8 +424,8 @@ export default function RiderProfileScreen() {
               </Text>
               <Text style={{ color: theme.green, fontSize: 13, lineHeight: 22 }}>
                 • Payment records (7 years){'\n'}
-                • Ride records anonymized (2 years){'\n'}
-                • Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days
+                • Ride records anonymized (2 years)
+                {GO_CASH_ENABLED ? `\n• Go Cash balances of GH₵ 15.00 or more are refunded to your Mobile Money number within 3–5 business days` : ''}
               </Text>
             </View>
 

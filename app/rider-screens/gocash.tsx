@@ -4,6 +4,8 @@ import { useTheme } from '@/lib/theme'
 import { Feather } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import { goBackOr } from '@/lib/nav'
+import { GO_CASH_ENABLED } from '@/constants/features'
+import GoCashOnHoldScreen from '@/components/payments/GoCashOnHoldScreen'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -37,6 +39,10 @@ function PaystackAutoCheckout({ params }: { params: any }) {
 }
 
 export default function GoCashScreen() {
+  // Go Cash wallet is on regulatory hold. The rest of this screen stays
+  // compiled so flipping GO_CASH_ENABLED back on restores it as-is.
+  if (!GO_CASH_ENABLED) return <GoCashOnHoldScreen fallback="/rider/home" />
+
   const theme = useTheme()
   const insets = useSafeAreaInsets()
   const styles = makeStyles(theme)

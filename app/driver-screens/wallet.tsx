@@ -4,6 +4,8 @@ import { useTheme } from '@/lib/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { goBackOr } from '@/lib/nav';
+import { GO_CASH_ENABLED } from '@/constants/features';
+import GoCashOnHoldScreen from '@/components/payments/GoCashOnHoldScreen';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -40,6 +42,10 @@ function PaystackAutoCheckout({ params }: { params: any }) {
 }
 
 export default function DriverWalletScreen() {
+  // Driver Wallet (top-ups, Go Cash earnings, withdrawals) is on regulatory
+  // hold. Commission still accrues server-side; drivers settle via support.
+  if (!GO_CASH_ENABLED) return <GoCashOnHoldScreen fallback="/driver/home" />;
+
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const styles = makeStyles(theme);

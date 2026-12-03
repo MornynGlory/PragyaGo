@@ -19,6 +19,7 @@ import { version as currentVersion } from '../package.json'
 import { registerForPushNotifications } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
 import { useTheme } from '@/lib/theme'
+import { GO_CASH_ENABLED } from '@/constants/features'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
@@ -129,7 +130,7 @@ export default function RootLayout() {
       if (data?.type === 'ride_request' || data?.type === 'boarding_confirmed') {
         router.push('/driver/home')
       } else if (data?.type === 'payment_confirmed') {
-        router.push('/driver-screens/wallet')
+        router.push(GO_CASH_ENABLED ? '/driver-screens/wallet' : '/driver/home')
       } else if (data?.type === 'ride_update') {
         router.push('/rider/home')
       }

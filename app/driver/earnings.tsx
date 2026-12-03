@@ -3,6 +3,7 @@ import { useTheme } from '@/lib/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { goBackOr } from '@/lib/nav';
+import { GO_CASH_ENABLED } from '@/constants/features';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -271,6 +272,7 @@ export default function DriverDailyReportsScreen() {
             />
           </View>
 
+          {GO_CASH_ENABLED && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Wallet Transactions</Text>
             {walletTxns.length === 0 ? (
@@ -290,6 +292,7 @@ export default function DriverDailyReportsScreen() {
               ))
             )}
           </View>
+          )}
         </ScrollView>
       )}
     </SafeAreaView>

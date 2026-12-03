@@ -37,6 +37,7 @@ import NavBottomBar from '@/components/navigation/NavBottomBar'
 import { useTheme } from '@/lib/theme'
 import { supabase } from '@/lib/supabase'
 import { sendPushNotification } from '@/lib/notifications'
+import { GO_CASH_ENABLED } from '@/constants/features'
 import { CATEGORY_ICON as PLACE_CATEGORY_ICON, Landmark, fetchLandmarksInView } from '@/lib/places'
 
 const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? ''
@@ -1798,7 +1799,7 @@ export default function DriverHome() {
 
                 <View style={{ backgroundColor: theme.greenLight, borderRadius: 10, padding: 12, alignItems: 'center', marginBottom: 12 }}>
                   <Text style={{ fontSize: 22, fontWeight: '900', color: theme.green }}>GH₵ {activeRide?.fare_ghs}</Text>
-                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>{activeRide?.payment_method === 'cash' ? '💵 Cash' : '📱 Go Cash'}</Text>
+                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>{activeRide?.payment_method === 'cash' || !GO_CASH_ENABLED ? '💵 Cash' : '📱 Go Cash'}</Text>
                 </View>
 
                 <TouchableOpacity
@@ -1879,7 +1880,7 @@ export default function DriverHome() {
             </View>
 
             {(rideStatus === 'arrived_destination' || rideStatus === 'payment_pending') && activeRide?.rider_confirmed_payment ? (
-              activeRide?.payment_method === 'go_cash' ? (
+              GO_CASH_ENABLED && activeRide?.payment_method === 'go_cash' ? (
                 <View style={{
                   backgroundColor: theme.greenLight,
                   borderRadius: 10,
@@ -1987,7 +1988,7 @@ export default function DriverHome() {
 
             <View style={[styles.paymentBadge, { backgroundColor: theme.greenLight }]}>
               <Text style={[styles.paymentBadgeText, { color: theme.green }]}>
-                {rideRequest?.payment_method?.toUpperCase() === 'MOMO' ? 'GO CASH' : (rideRequest?.payment_method?.toUpperCase() || 'CASH')}
+                {!GO_CASH_ENABLED ? 'CASH' : (rideRequest?.payment_method?.toUpperCase() === 'MOMO' ? 'GO CASH' : (rideRequest?.payment_method?.toUpperCase() || 'CASH'))}
               </Text>
             </View>
 
@@ -2057,7 +2058,8 @@ export default function DriverHome() {
               Your account is locked until you pay your outstanding commission. You cannot go online or accept rides until this is settled.
             </Text>
 
-            {/* Pay now button */}
+            {/* Pay now button — Mobile Money payout is on regulatory hold, so
+                route the driver to support instead of the wallet screen. */}
             <TouchableOpacity
               style={{
                 backgroundColor: theme.green,
@@ -2065,17 +2067,33 @@ export default function DriverHome() {
                 paddingVertical: 16,
                 width: '100%',
                 alignItems: 'center',
-                marginBottom: 12,
+                marginBottom: 8,
               }}
               onPress={() => {
-                setShowCommissionModal(false)
-                router.push('/driver-screens/wallet')
+                if (GO_CASH_ENABLED) {
+                  setShowCommissionModal(false)
+                  router.push('/driver-screens/wallet')
+                  return
+                }
+                Alert.alert(
+                  'Mobile Money payment coming soon',
+                  'Contact support to pay your commission.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Contact support', onPress: () => Linking.openURL('https://wa.me/233544444444') },
+                  ],
+                )
               }}
             >
               <Text style={{ color: 'white', fontSize: 17, fontWeight: '700' }}>
-                Pay Now via Mobile Money
+                {GO_CASH_ENABLED ? 'Pay Now via Mobile Money' : 'Pay commission'}
               </Text>
             </TouchableOpacity>
+            {!GO_CASH_ENABLED && (
+              <Text style={{ color: theme.textSecondary, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
+                Mobile Money payment coming soon. Contact support to pay.
+              </Text>
+            )}
 
             {/* Remind me later - only available if commission is less than 24 hours old */}
             <TouchableOpacity
